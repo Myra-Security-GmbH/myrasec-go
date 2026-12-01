@@ -29,6 +29,7 @@ func initializeMethods() map[string]APIMethod {
 	for _, m := range []map[string]APIMethod{
 		getAPIKeyMethods(),
 		getAPITokenMethods(),
+		getAuditLogMethods(),
 		getCacheClearMethods(),
 		getCacheSettingMethods(),
 		getDNSRecordMethods(),

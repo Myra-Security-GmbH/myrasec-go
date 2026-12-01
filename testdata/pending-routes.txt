@@ -2,3 +2,6 @@
 # list yet. Each one needs a reason. TestPendingRoutesAreNotDocumentedYet fails
 # once a route shows up in documented-routes.txt, so remove it here when that
 # happens. Keep this file empty whenever possible.
+GET /organization/audit-logs # not part of the production API documentation yet
+GET /organization/audit-logs/export # not part of the production API documentation yet
+GET /organization/audit-logs/users # not part of the production API documentation yet
