@@ -200,7 +200,7 @@ Both settings inherit independently from the tag and the domain (`ALL-<domainId>
 
 ### Reading: configured or inherited
 
-`ListSettingsContext` returns the effective values: a nil field means that the setting applies nowhere, and `false` can be set on this level or inherited. To tell a value configured on this level from an inherited one, use `ListSettingsFullContext`: `domain` holds the values stored on the requested level, `parent` the values it inherits.
+`ListSettingsContext` returns the effective values. Where nothing is set on any level, they are the defaults (`false` and an empty PSK), so `false` can be set on this level, inherited or the default. To tell a value configured on this level from an inherited one, use `ListSettingsFullContext`: `domain` holds the values stored on the requested level, `parent` the values it inherits.
 
 ```go
 settingsData, err := api.ListSettingsFullContext(ctx, domainId, "www.example.com", nil)
