@@ -1,0 +1,242 @@
+{
+  "contract": "csp-nonce-psk",
+  "version": 1,
+  "pattern": "^![a-z0-9_,-]{8,126}!$",
+  "notes": "Match the whole value with no trimming or case folding. PHP needs the D modifier (/^![a-z0-9_,-]{8,126}!$/D) so that $ does not accept a trailing newline. All values are made up: PSKs are sensitive, so real customer PSKs never go into this file.",
+  "valid": [
+    {
+      "value": "!mammoth-voiceless-8491754-recording-negotiation!",
+      "reason": "wiki example"
+    },
+    {
+      "value": "!3af22msztb3grt-qn,kx5exerbto-d!",
+      "reason": "wiki example"
+    },
+    {
+      "value": "!my-placeholder-123!",
+      "reason": "epic tooltip example (EN)"
+    },
+    {
+      "value": "!mein-platzhalter-123!",
+      "reason": "epic tooltip example (DE)"
+    },
+    {
+      "value": "!00000000!",
+      "reason": "minimum length: 10 characters"
+    },
+    {
+      "value": "!aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!",
+      "reason": "maximum length: 128 characters"
+    },
+    {
+      "value": "!a_b,c-d1!",
+      "reason": "every permitted special character"
+    },
+    {
+      "value": "!_,-_,-_,!",
+      "reason": "special characters only"
+    },
+    {
+      "value": "!0123456789abcdefghijklmnopqrstuvwxyz!",
+      "reason": "every lowercase letter and digit"
+    }
+  ],
+  "invalid": [
+    {
+      "value": "",
+      "reason": "empty"
+    },
+    {
+      "value": "!!",
+      "reason": "empty markers"
+    },
+    {
+      "value": "!abc!",
+      "reason": "too short (5 characters)"
+    },
+    {
+      "value": "!abcdefg!",
+      "reason": "too short (9 characters)"
+    },
+    {
+      "value": "!aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!",
+      "reason": "too long (129 characters)"
+    },
+    {
+      "value": "my-psk-1234",
+      "reason": "no markers"
+    },
+    {
+      "value": "!my-psk-1234",
+      "reason": "missing trailing marker"
+    },
+    {
+      "value": "my-psk-1234!",
+      "reason": "missing leading marker"
+    },
+    {
+      "value": "!abc!defgh!",
+      "reason": "! inside the PSK"
+    },
+    {
+      "value": "!!abcdefgh!",
+      "reason": "! inside the PSK (doubled leading marker)"
+    },
+    {
+      "value": "!My-Psk-1234!",
+      "reason": "uppercase letters (headers are lowercased on the edge)"
+    },
+    {
+      "value": "!SECRET!",
+      "reason": "uppercase and too short; a display placeholder, not a real PSK"
+    },
+    {
+      "value": "!my-psk 1234!",
+      "reason": "space"
+    },
+    {
+      "value": " !my-psk-1234!",
+      "reason": "leading space (never trimmed)"
+    },
+    {
+      "value": "!my-psk-1234! ",
+      "reason": "trailing space (never trimmed)"
+    },
+    {
+      "value": "!my-psk-1234!\n",
+      "reason": "trailing newline"
+    },
+    {
+      "value": "!my-psk\t1234!",
+      "reason": "tab"
+    },
+    {
+      "value": "!my-psk\u00001234!",
+      "reason": "NUL character"
+    },
+    {
+      "value": "!m\u00fcn-psk-1234!",
+      "reason": "non-ASCII letter"
+    },
+    {
+      "value": "!psk-\uff11\uff12\uff13\uff14-abcd!",
+      "reason": "fullwidth digits"
+    },
+    {
+      "value": "!psk\u200b-1234-abcd!",
+      "reason": "zero-width space"
+    },
+    {
+      "value": "!psk-.-1234!",
+      "reason": "regex special character ."
+    },
+    {
+      "value": "!psk-+-1234!",
+      "reason": "regex special character +"
+    },
+    {
+      "value": "!psk-*-1234!",
+      "reason": "regex special character *"
+    },
+    {
+      "value": "!psk-?-1234!",
+      "reason": "regex special character ?"
+    },
+    {
+      "value": "!psk-^-1234!",
+      "reason": "regex special character ^"
+    },
+    {
+      "value": "!psk-$-1234!",
+      "reason": "regex special character $"
+    },
+    {
+      "value": "!psk-(-1234!",
+      "reason": "regex special character ("
+    },
+    {
+      "value": "!psk-)-1234!",
+      "reason": "regex special character )"
+    },
+    {
+      "value": "!psk-[-1234!",
+      "reason": "regex special character ["
+    },
+    {
+      "value": "!psk-]-1234!",
+      "reason": "regex special character ]"
+    },
+    {
+      "value": "!psk-{-1234!",
+      "reason": "regex special character {"
+    },
+    {
+      "value": "!psk-}-1234!",
+      "reason": "regex special character }"
+    },
+    {
+      "value": "!psk-|-1234!",
+      "reason": "regex special character |"
+    },
+    {
+      "value": "!psk-\\-1234!",
+      "reason": "regex special character \\"
+    },
+    {
+      "value": "!psk-\"-1234!",
+      "reason": "character outside the allowlist: \""
+    },
+    {
+      "value": "!psk-'-1234!",
+      "reason": "character outside the allowlist: '"
+    },
+    {
+      "value": "!psk-;-1234!",
+      "reason": "character outside the allowlist: ;"
+    },
+    {
+      "value": "!psk-#-1234!",
+      "reason": "character outside the allowlist: #"
+    },
+    {
+      "value": "!psk-&-1234!",
+      "reason": "character outside the allowlist: &"
+    },
+    {
+      "value": "!psk-%-1234!",
+      "reason": "character outside the allowlist: %"
+    },
+    {
+      "value": "!psk-/-1234!",
+      "reason": "character outside the allowlist: /"
+    },
+    {
+      "value": "!psk-<-1234!",
+      "reason": "character outside the allowlist: <"
+    },
+    {
+      "value": "!psk->-1234!",
+      "reason": "character outside the allowlist: >"
+    },
+    {
+      "value": "!psk-=-1234!",
+      "reason": "character outside the allowlist: ="
+    },
+    {
+      "value": "!psk-:-1234!",
+      "reason": "character outside the allowlist: :"
+    },
+    {
+      "value": "!psk-@-1234!",
+      "reason": "character outside the allowlist: @"
+    },
+    {
+      "value": "!psk-~-1234!",
+      "reason": "character outside the allowlist: ~"
+    },
+    {
+      "value": "!psk-`-1234!",
+      "reason": "character outside the allowlist: `"
+    }
+  ]
+}

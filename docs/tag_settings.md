@@ -38,3 +38,7 @@ if err != nil {
 ## Private key settings
 
 See [Private key settings](./subdomain_settings.md#private-key-settings) for API rollout requirements, the single-element marker contract and the difference between inheritance and an empty override. For tags, use `UpdateTagSettingsPartialContext` to send an explicit `nil` or `[]string{}`.
+
+## CSP nonce settings
+
+See [CSP nonce settings](./subdomain_settings.md#csp-nonce-settings) for the meaning of `csp_nonce` and `csp_nonce_psk`, the PSK format and the write semantics. For tags, use `UpdateTagSettingsPartialContext` with `nil` to go back to inherit.

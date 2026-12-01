@@ -21,6 +21,8 @@ type Settings struct {
 	CDN                         bool     `json:"cdn,omitempty"`
 	ClientMaxBodySize           int      `json:"client_max_body_size,omitempty"`
 	CookieName                  string   `json:"cookie_name,omitempty"`
+	CSPNonce                    *bool    `json:"csp_nonce,omitempty"`
+	CSPNoncePSK                 *string  `json:"csp_nonce_psk,omitempty"`
 	DiffieHellmanExchange       int      `json:"diffie_hellman_exchange,omitempty"`
 	DisableForwardFor           *bool    `json:"disable_forwarded_for,omitempty"`
 	EnableOriginSNI             *bool    `json:"enable_origin_sni,omitempty"`
@@ -92,6 +94,8 @@ type Settings struct {
 | CDN | bool | ~~Should this subdomain be used as Content Delivery Node (CDN). After enabling the CDN you will be able to create buckets and upload files using the Myra upload API.~~ **NOTE:** This setting is deprecated and has no effect anymore. |
 | ClientMaxBodySize | int | Sets the maximum allowed size of the client request body, specified in the “Content-Length” request header field. |
 | CookieName | string | Specifies the cookie name when balancing_method is cookie_based. |
+| CSPNonce | *bool | Enables or disables the replacement of the CSP nonce PSK with a fresh nonce for every response. See [CSP nonce settings](#csp-nonce-settings). |
+| CSPNoncePSK | *string | The placeholder (PSK) the origin sends instead of a nonce. Sensitive. See [CSP nonce settings](#csp-nonce-settings). |
 | DiffieHellmanExchange | int | Defines the size of the Diffie-Hellman key exchange parameters in bits. Please, note that Java 6 and 7 do not support Diffie-Hellman parameters larger than 1024 bits. If your server expects to receive connections from java 6 clients and wants to enable PFS, it must provide a DHE parameter of 1024 bits. |
 | DisableForwardFor | *bool | Disable the forwarded for replacement. |
 | EnableOriginSNI | *bool | Enable or disable origin SNI. |
@@ -187,6 +191,74 @@ if err != nil {
     log.Fatal(err)
 }
 ```
+
+## CSP nonce settings
+
+With `csp_nonce` on, the edge replaces the PSK (`csp_nonce_psk`) wherever the origin's response carries it, in the headers and in the body, with a fresh nonce for every response. The origin then sends the PSK instead of a nonce, for example `Content-Security-Policy: script-src 'nonce-!my-placeholder-123!'` and `<script nonce="!my-placeholder-123!">`. The API accepts both settings only where the CSP nonce feature is enabled; elsewhere a read does not return them and a write is refused as an unknown attribute.
+
+Both settings inherit independently from the tag and the domain (`ALL-<domainId>.`): a subdomain can switch the replacement on and use the domain's PSK.
+
+### Reading: configured or inherited
+
+`ListSettingsContext` returns the effective values. A nil field means that the setting applies nowhere; a pointer to `false` is an explicit off. To tell a value configured on this level from an inherited one, use `ListSettingsFullContext`: `domain` holds the values stored on the requested level, `parent` the values it inherits.
+
+```go
+settingsData, err := api.ListSettingsFullContext(ctx, domainId, "www.example.com", nil)
+if err != nil {
+	log.Fatal(err)
+}
+allSettings, _ := settingsData.(*map[string]any)
+configured, _ := (*allSettings)["domain"].(map[string]any)
+inherited, _ := (*allSettings)["parent"].(map[string]any)
+_, ownSwitch := configured["csp_nonce"]
+_, ownPSK := configured["csp_nonce_psk"]
+```
+
+### Writing
+
+| Value sent | `csp_nonce` | `csp_nonce_psk` |
+| --- | --- | --- |
+| key omitted | unchanged | unchanged |
+| `true` / `false` | on / off on this level | - |
+| a PSK | - | set or rotated on this level |
+| `nil` (partial update only) | back to inherit | back to inherit |
+| `""` | refused by the API | back to inherit |
+
+Switching off keeps the PSK. The typed `Settings` struct never sends an omitted field, so it cannot send `nil`: use `UpdateSettingsPartialContext` (or `UpdateTagSettingsPartialContext`) to go back to inherit. Every update sends only the keys it contains, so other settings stay as they are.
+
+```go
+// enable with a PSK
+_, err := api.UpdateSettingsPartialContext(ctx, map[string]any{"csp_nonce": true, "csp_nonce_psk": "!my-placeholder-123!"}, domainId, "www.example.com")
+
+// rotate the PSK only
+_, err = api.UpdateSettingsPartialContext(ctx, map[string]any{"csp_nonce_psk": "!my-placeholder-456!"}, domainId, "www.example.com")
+
+// switch off on this level
+_, err = api.UpdateSettingsPartialContext(ctx, map[string]any{"csp_nonce": false}, domainId, "www.example.com")
+
+// back to inherit
+_, err = api.UpdateSettingsPartialContext(ctx, map[string]any{"csp_nonce": nil, "csp_nonce_psk": nil}, domainId, "www.example.com")
+
+// domain level
+_, err = api.UpdateSettingsPartialContext(ctx, map[string]any{"csp_nonce": true, "csp_nonce_psk": "!my-placeholder-123!"}, domainId, fmt.Sprintf("ALL-%d.", domainId))
+
+// typed
+_, err = api.UpdateSettingsContext(ctx, &myrasec.Settings{CSPNonce: myrasec.BoolPtr(true), CSPNoncePSK: myrasec.StringPtr("!my-placeholder-123!")}, domainId, "www.example.com")
+```
+
+### PSK format and validation
+
+A PSK starts and ends with `!` and has 8 to 126 characters of `a-z`, `0-9`, `_`, `,` and `-` in between (`myrasec.CSPNoncePSKPattern`). The whole value has to match: it is neither trimmed nor lowercased. The update functions check a PSK before they send anything and return `myrasec.ErrInvalidCSPNoncePSK` for an invalid one; `nil` and `""` are not checked, because they remove the PSK. `myrasec.ValidateCSPNoncePSK` runs the same check on its own. The error never contains the PSK.
+
+The API also refuses, as an `*myrasec.APIError` with violations:
+
+- switching the replacement on where no PSK applies (`csp_nonce_psk`),
+- removing a domain or tag PSK that a subdomain with the replacement on still uses (`csp_nonce_psk`),
+- switching it on for a subdomain that still sets the nonce through a manual configuration (`csp_nonce`).
+
+### Sensitivity
+
+Anyone who knows the PSK can make the edge insert a valid nonce into content they control. Never log it or put it in error messages, and rotate a PSK that has been disclosed. Change the configuration first, then the origin, then clear the cache: while the origin still sends the old PSK, the edge does not replace it.
 
 ## Private key settings
 

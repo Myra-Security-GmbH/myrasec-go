@@ -1,0 +1,342 @@
+package myrasec
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+type cspNoncePSKVector struct {
+	Value  string `json:"value"`
+	Reason string `json:"reason"`
+}
+
+type cspNoncePSKVectors struct {
+	Contract string              `json:"contract"`
+	Version  int                 `json:"version"`
+	Pattern  string              `json:"pattern"`
+	Valid    []cspNoncePSKVector `json:"valid"`
+	Invalid  []cspNoncePSKVector `json:"invalid"`
+}
+
+func loadCSPNoncePSKVectors(t *testing.T) cspNoncePSKVectors {
+	t.Helper()
+
+	data, err := os.ReadFile("testdata/csp-nonce-psk-vectors.json")
+	if err != nil {
+		t.Fatalf("Unexpected error reading the vectors file: %v", err)
+	}
+
+	var vectors cspNoncePSKVectors
+	if err := json.Unmarshal(data, &vectors); err != nil {
+		t.Fatalf("Unexpected error decoding the vectors file: %v", err)
+	}
+	if len(vectors.Valid) == 0 || len(vectors.Invalid) == 0 {
+		t.Fatal("Expected valid and invalid vectors")
+	}
+
+	return vectors
+}
+
+func TestCSPNoncePSKVectorsMatchTheContract(t *testing.T) {
+	vectors := loadCSPNoncePSKVectors(t)
+
+	if vectors.Contract != "csp-nonce-psk" || vectors.Version != 1 {
+		t.Fatalf("Expected contract csp-nonce-psk version 1, got %s version %d", vectors.Contract, vectors.Version)
+	}
+	if vectors.Pattern != CSPNoncePSKPattern {
+		t.Errorf("Expected the vectors pattern %q to equal CSPNoncePSKPattern %q", vectors.Pattern, CSPNoncePSKPattern)
+	}
+}
+
+func TestValidateCSPNoncePSK(t *testing.T) {
+	vectors := loadCSPNoncePSKVectors(t)
+
+	for _, v := range vectors.Valid {
+		t.Run("valid/"+v.Reason, func(t *testing.T) {
+			if err := ValidateCSPNoncePSK(v.Value); err != nil {
+				t.Errorf("Expected %q to be accepted, got %v", v.Value, err)
+			}
+		})
+	}
+
+	for _, v := range vectors.Invalid {
+		t.Run("invalid/"+v.Reason, func(t *testing.T) {
+			err := ValidateCSPNoncePSK(v.Value)
+			if !errors.Is(err, ErrInvalidCSPNoncePSK) {
+				t.Fatalf("Expected %q to be refused with ErrInvalidCSPNoncePSK, got %v", v.Value, err)
+			}
+			if v.Value != "" && strings.Contains(err.Error(), v.Value) {
+				t.Errorf("Expected the error not to contain the PSK, got %q", err.Error())
+			}
+		})
+	}
+}
+
+func TestUpdateSettingsCSPNonce(t *testing.T) {
+	updates := []struct {
+		name  string
+		route string
+		call  func(api *API, settings *Settings) (*Settings, error)
+	}{
+		{
+			name:  "subdomain settings",
+			route: "POST /domain/1/www.example.com/settings",
+			call: func(api *API, settings *Settings) (*Settings, error) {
+				return api.UpdateSettingsContext(context.Background(), settings, 1, "www.example.com")
+			},
+		},
+		{
+			name:  "domain settings",
+			route: "POST /domain/1/ALL-1./settings",
+			call: func(api *API, settings *Settings) (*Settings, error) {
+				return api.UpdateSettingsContext(context.Background(), settings, 1, "ALL-1.")
+			},
+		},
+		{
+			name:  "tag settings",
+			route: "PUT /tag/7/settings",
+			call: func(api *API, settings *Settings) (*Settings, error) {
+				return api.UpdateTagSettingsContext(context.Background(), settings, 7)
+			},
+		},
+	}
+
+	tests := []struct {
+		name     string
+		settings *Settings
+		sent     string
+		echoed   string
+		wantOn   *bool
+		wantPSK  *string
+	}{
+		{
+			name:     "enabled with a PSK",
+			settings: &Settings{CSPNonce: BoolPtr(true), CSPNoncePSK: StringPtr("!my-placeholder-123!")},
+			sent:     `{"csp_nonce":true,"csp_nonce_psk":"!my-placeholder-123!"}`,
+			echoed:   `[{"csp_nonce":true,"csp_nonce_psk":"!my-placeholder-123!"}]`,
+			wantOn:   BoolPtr(true),
+			wantPSK:  StringPtr("!my-placeholder-123!"),
+		},
+		{
+			name:     "PSK rotated",
+			settings: &Settings{CSPNoncePSK: StringPtr("!rotation-example-02!")},
+			sent:     `{"csp_nonce_psk":"!rotation-example-02!"}`,
+			echoed:   `[{"csp_nonce_psk":"!rotation-example-02!"}]`,
+			wantPSK:  StringPtr("!rotation-example-02!"),
+		},
+		{
+			name:     "disabled",
+			settings: &Settings{CSPNonce: BoolPtr(false)},
+			sent:     `{"csp_nonce":false}`,
+			echoed:   `[{"csp_nonce":false}]`,
+			wantOn:   BoolPtr(false),
+		},
+		{
+			name:     "PSK removed with an empty string",
+			settings: &Settings{CSPNoncePSK: StringPtr("")},
+			sent:     `{"csp_nonce_psk":""}`,
+			echoed:   `[[]]`,
+		},
+		{
+			name:     "not set",
+			settings: &Settings{WAFEnable: BoolPtr(true)},
+			sent:     `{"waf_enable":true}`,
+			echoed:   `[{"waf_enable":true}]`,
+		},
+	}
+
+	for _, update := range updates {
+		for _, tt := range tests {
+			t.Run(update.name+"/"+tt.name, func(t *testing.T) {
+				api, requests := newTestAPI(t, map[string]testResponse{
+					update.route: {Status: http.StatusOK, Body: `{"error":false,"violationList":[],"warningList":[],"data":` + tt.echoed + `}`},
+				})
+
+				got, err := update.call(api, tt.settings)
+				if err != nil {
+					t.Fatalf("Expected no error, got %v", err)
+				}
+				if !reflect.DeepEqual(got.CSPNonce, tt.wantOn) {
+					t.Errorf("Expected CSPNonce [%s], got [%s]", boolPtrStr(tt.wantOn), boolPtrStr(got.CSPNonce))
+				}
+				if !reflect.DeepEqual(got.CSPNoncePSK, tt.wantPSK) {
+					t.Errorf("Expected CSPNoncePSK %v, got %v", tt.wantPSK, got.CSPNoncePSK)
+				}
+				if body := string(requests.last(t).Body); body != tt.sent {
+					t.Errorf("Expected request body %s, got %s", tt.sent, body)
+				}
+			})
+		}
+
+		t.Run(update.name+"/invalid PSK", func(t *testing.T) {
+			api, requests := newTestAPI(t, map[string]testResponse{})
+
+			_, err := update.call(api, &Settings{CSPNonce: BoolPtr(true), CSPNoncePSK: StringPtr("!SECRET!")})
+			if !errors.Is(err, ErrInvalidCSPNoncePSK) {
+				t.Fatalf("Expected ErrInvalidCSPNoncePSK, got %v", err)
+			}
+			if n := len(requests.all()); n != 0 {
+				t.Errorf("Expected no request, got %d", n)
+			}
+		})
+	}
+}
+
+func TestUpdateSettingsPartialCSPNonce(t *testing.T) {
+	tests := []struct {
+		name     string
+		settings map[string]any
+		sent     map[string]any
+		body     string
+		want     map[string]any
+	}{
+		{
+			name:     "enabled with a PSK",
+			settings: map[string]any{"csp_nonce": true, "csp_nonce_psk": "!my-placeholder-123!"},
+			body:     `{"error":false,"violationList":[],"warningList":[],"data":[{"csp_nonce":true,"csp_nonce_psk":"!my-placeholder-123!"}]}`,
+			want:     map[string]any{"csp_nonce": true, "csp_nonce_psk": "!my-placeholder-123!"},
+		},
+		{
+			name:     "PSK rotated as a *string",
+			settings: map[string]any{"csp_nonce_psk": StringPtr("!rotation-example-02!")},
+			sent:     map[string]any{"csp_nonce_psk": "!rotation-example-02!"},
+			body:     `{"error":false,"violationList":[],"warningList":[],"data":[{"csp_nonce_psk":"!rotation-example-02!"}]}`,
+			want:     map[string]any{"csp_nonce_psk": "!rotation-example-02!"},
+		},
+		{
+			name:     "disabled",
+			settings: map[string]any{"csp_nonce": false},
+			body:     `{"error":false,"violationList":[],"warningList":[],"data":[{"csp_nonce":false}]}`,
+			want:     map[string]any{"csp_nonce": false},
+		},
+		{
+			name:     "back to inherit",
+			settings: map[string]any{"csp_nonce": nil, "csp_nonce_psk": nil},
+			body:     `{"error":false,"violationList":[],"warningList":[],"data":[[]]}`,
+			want:     map[string]any{},
+		},
+		{
+			name:     "PSK removed with an empty string",
+			settings: map[string]any{"csp_nonce_psk": ""},
+			body:     `{"error":false,"violationList":[],"warningList":[],"data":[[]]}`,
+			want:     map[string]any{},
+		},
+		{
+			name:     "PSK of another type left to the API",
+			settings: map[string]any{"csp_nonce_psk": float64(12345678)},
+			body:     `{"error":false,"violationList":[],"warningList":[],"data":[{"csp_nonce_psk":12345678}]}`,
+			want:     map[string]any{"csp_nonce_psk": float64(12345678)},
+		},
+	}
+
+	for _, update := range partialSettingsUpdates {
+		for _, tt := range tests {
+			t.Run(update.name+"/"+tt.name, func(t *testing.T) {
+				api, requests := newTestAPI(t, map[string]testResponse{
+					update.route: {Status: http.StatusOK, Body: tt.body},
+				})
+
+				result, err := update.call(api, tt.settings)
+				if err != nil {
+					t.Fatalf("Expected no error, got %v", err)
+				}
+
+				got, ok := result.(*map[string]any)
+				if !ok {
+					t.Fatalf("Expected a *map[string]any, got %T", result)
+				}
+				if !reflect.DeepEqual(*got, tt.want) {
+					t.Errorf("Expected %v, got %v", tt.want, *got)
+				}
+
+				want := tt.sent
+				if want == nil {
+					want = tt.settings
+				}
+				var sent map[string]any
+				if err := json.Unmarshal(requests.last(t).Body, &sent); err != nil {
+					t.Fatalf("Unexpected request body: %v", err)
+				}
+				if !reflect.DeepEqual(sent, want) {
+					t.Errorf("Expected request body %v, got %v", want, sent)
+				}
+			})
+		}
+
+		for _, psk := range []any{"!SECRET!", StringPtr(" !my-psk-1234!")} {
+			t.Run(update.name+"/invalid PSK", func(t *testing.T) {
+				api, requests := newTestAPI(t, map[string]testResponse{})
+
+				_, err := update.call(api, map[string]any{"csp_nonce": true, "csp_nonce_psk": psk})
+				if !errors.Is(err, ErrInvalidCSPNoncePSK) {
+					t.Fatalf("Expected ErrInvalidCSPNoncePSK, got %v", err)
+				}
+				if n := len(requests.all()); n != 0 {
+					t.Errorf("Expected no request, got %d", n)
+				}
+			})
+		}
+	}
+}
+
+func TestListSettingsCSPNonceExplicitOffAndNotSet(t *testing.T) {
+	api, _ := newTestAPI(t, map[string]testResponse{
+		"GET /domain/1/www.example.com/settings": {Status: http.StatusOK, Body: `{"csp_nonce":false,"waf_enable":true}`},
+		"GET /domain/1/ALL-1./settings":          {Status: http.StatusOK, Body: `{"waf_enable":true}`},
+	})
+
+	subdomain, err := api.ListSettingsContext(context.Background(), 1, "www.example.com", nil)
+	if err != nil {
+		t.Fatalf("Expected no error, got %v", err)
+	}
+	if subdomain.CSPNonce == nil || *subdomain.CSPNonce {
+		t.Errorf("Expected CSPNonce [false], got [%s]", boolPtrStr(subdomain.CSPNonce))
+	}
+	if subdomain.CSPNoncePSK != nil {
+		t.Errorf("Expected CSPNoncePSK nil, got %q", *subdomain.CSPNoncePSK)
+	}
+
+	domain, err := api.ListSettingsContext(context.Background(), 1, "ALL-1.", nil)
+	if err != nil {
+		t.Fatalf("Expected no error, got %v", err)
+	}
+	if domain.CSPNonce != nil {
+		t.Errorf("Expected CSPNonce nil, got [%s]", boolPtrStr(domain.CSPNonce))
+	}
+}
+
+func TestListSettingsFullCSPNonceConfiguredAndInherited(t *testing.T) {
+	api, _ := newTestAPI(t, map[string]testResponse{
+		"GET /domain/1/www.example.com/settings": {Status: http.StatusOK, Body: `{
+			"error": false,
+			"violationList": [],
+			"targetObject": [{}, {}, {"csp_nonce": true, "csp_nonce_psk": "!domain-placeholder-1!"}, {}, {"csp_nonce": false}],
+			"domain": {"csp_nonce": false},
+			"parent": {"csp_nonce": true, "csp_nonce_psk": "!domain-placeholder-1!"}
+		}`},
+	})
+
+	result, err := api.ListSettingsFullContext(context.Background(), 1, "www.example.com", nil)
+	if err != nil {
+		t.Fatalf("Expected no error, got %v", err)
+	}
+	full, ok := result.(*map[string]any)
+	if !ok {
+		t.Fatalf("Expected a *map[string]any, got %T", result)
+	}
+
+	configured, _ := (*full)["domain"].(map[string]any)
+	if !reflect.DeepEqual(configured, map[string]any{"csp_nonce": false}) {
+		t.Errorf("Expected the configured layer to hold only csp_nonce false, got %v", configured)
+	}
+	inherited, _ := (*full)["parent"].(map[string]any)
+	if !reflect.DeepEqual(inherited, map[string]any{"csp_nonce": true, "csp_nonce_psk": "!domain-placeholder-1!"}) {
+		t.Errorf("Expected the inherited values, got %v", inherited)
+	}
+}

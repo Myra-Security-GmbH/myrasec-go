@@ -126,6 +126,13 @@ type Settings struct {
 	// Only used when BalancingMethod is set to 'cookie_based' (custom).
 	CookieName string `json:"cookie_name,omitempty" jsonschema:"The specific cookie name to use for session stickiness. Only relevant if balancing_method is set to 'cookie_based'."`
 
+	// CSPNonce toggles the replacement of the CSP nonce PSK with a fresh nonce on every response.
+	CSPNonce *bool `json:"csp_nonce,omitempty" jsonschema:"Security toggle: If true, the edge replaces the PSK placeholder (csp_nonce_psk) in the origin's response headers and body with a fresh nonce for every response. Requires an effective csp_nonce_psk."`
+
+	// CSPNoncePSK is the placeholder the origin sends instead of a real nonce.
+	// It is sensitive: whoever knows it can make the edge insert a valid nonce.
+	CSPNoncePSK *string `json:"csp_nonce_psk,omitempty" jsonschema:"The placeholder the origin uses instead of a nonce, replaced by the edge when csp_nonce is on. Format: '!' + 8 to 126 characters of a-z, 0-9, '_', ',' or '-' + '!'. Sensitive: never log it. An empty string removes it from this level."`
+
 	// DiffieHellmanExchange defines the bit size of DH parameters.
 	// Note: Java 6/7 clients do not support >1024 bits.
 	DiffieHellmanExchange int `json:"diffie_hellman_exchange,omitempty" jsonschema:"The size of Diffie-Hellman parameters in bits. Standard is 2048. Use 1024 only if legacy Java 6/7 support is required."`
@@ -351,6 +358,10 @@ func (api *API) UpdateSettingsContext(ctx context.Context, settings *Settings, d
 		return nil, fmt.Errorf("passed action [%s] is not supported", "updateSettings")
 	}
 
+	if err := settings.validateCSPNoncePSK(); err != nil {
+		return nil, err
+	}
+
 	definition := api.methods["updateSettings"]
 	definition.Action = fmt.Sprintf(definition.Action, domainId, subDomainName)
 
@@ -376,6 +387,10 @@ func (api *API) UpdateSettings(settings *Settings, domainId int, subDomainName s
 func (api *API) UpdateSettingsPartialContext(ctx context.Context, settings map[string]any, domainId int, subDomainName string) (any, error) {
 	if _, ok := api.methods["updateSettingsPartial"]; !ok {
 		return nil, fmt.Errorf("passed action [%s] is not supported", "updateSettingsPartial")
+	}
+
+	if err := validatePartialCSPNoncePSK(settings); err != nil {
+		return nil, err
 	}
 
 	definition := api.methods["updateSettingsPartial"]

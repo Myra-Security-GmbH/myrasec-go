@@ -70,6 +70,18 @@ func TestBoolPtr(t *testing.T) {
 	}
 }
 
+func TestStringPtr(t *testing.T) {
+	result := StringPtr("!my-placeholder-123!")
+	if result == nil || *result != "!my-placeholder-123!" {
+		t.Errorf("Expected StringPtr to return a pointer to the passed value")
+	}
+
+	empty := StringPtr("")
+	if empty == nil || *empty != "" {
+		t.Errorf("Expected StringPtr(\"\") to return a pointer to the empty string")
+	}
+}
+
 func TestBuildSHA256(t *testing.T) {
 	var result string
 
