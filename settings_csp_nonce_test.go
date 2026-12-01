@@ -168,7 +168,7 @@ func TestUpdateSettingsCSPNonce(t *testing.T) {
 					t.Errorf("Expected CSPNonce [%s], got [%s]", boolPtrStr(tt.wantOn), boolPtrStr(got.CSPNonce))
 				}
 				if !reflect.DeepEqual(got.CSPNoncePSK, tt.wantPSK) {
-					t.Errorf("Expected CSPNoncePSK %v, got %v", tt.wantPSK, got.CSPNoncePSK)
+					t.Errorf("Expected CSPNoncePSK %s, got %s", stringPtrStr(tt.wantPSK), stringPtrStr(got.CSPNoncePSK))
 				}
 				if body := string(requests.last(t).Body); body != tt.sent {
 					t.Errorf("Expected request body %s, got %s", tt.sent, body)
@@ -176,7 +176,7 @@ func TestUpdateSettingsCSPNonce(t *testing.T) {
 			})
 		}
 
-		t.Run(update.name+"/invalid PSK", func(t *testing.T) {
+		t.Run(update.name+"/invalid PSK uppercase and too short", func(t *testing.T) {
 			api, requests := newTestAPI(t, map[string]testResponse{})
 
 			_, err := update.call(api, &Settings{CSPNonce: BoolPtr(true), CSPNoncePSK: StringPtr("!SECRET!")})
@@ -280,11 +280,22 @@ func TestUpdateSettingsPartialCSPNonce(t *testing.T) {
 		}
 
 		named := testCSPNoncePSK("!Named-Type!")
-		for _, psk := range []any{"!SECRET!", StringPtr(" !my-psk-1234!"), named, &named, float64(12345678), true} {
-			t.Run(update.name+"/invalid PSK", func(t *testing.T) {
+		invalid := []struct {
+			name string
+			psk  any
+		}{
+			{name: "uppercase and too short string", psk: "!SECRET!"},
+			{name: "*string with a leading space", psk: StringPtr(" !my-psk-1234!")},
+			{name: "named string type with uppercase", psk: named},
+			{name: "pointer to a named string type with uppercase", psk: &named},
+			{name: "number", psk: float64(12345678)},
+			{name: "bool", psk: true},
+		}
+		for _, tt := range invalid {
+			t.Run(update.name+"/invalid PSK "+tt.name, func(t *testing.T) {
 				api, requests := newTestAPI(t, map[string]testResponse{})
 
-				_, err := update.call(api, map[string]any{"csp_nonce": true, "csp_nonce_psk": psk})
+				_, err := update.call(api, map[string]any{"csp_nonce": true, "csp_nonce_psk": tt.psk})
 				if !errors.Is(err, ErrInvalidCSPNoncePSK) {
 					t.Fatalf("Expected ErrInvalidCSPNoncePSK, got %v", err)
 				}
@@ -293,6 +304,13 @@ func TestUpdateSettingsPartialCSPNonce(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestValidateCSPNoncePSKOfNilSettings(t *testing.T) {
+	var settings *Settings
+	if err := settings.validateCSPNoncePSK(); err != nil {
+		t.Errorf("Expected no error for nil settings, got %v", err)
 	}
 }
 

@@ -127,7 +127,8 @@ type Settings struct {
 	CookieName string `json:"cookie_name,omitempty" jsonschema:"The specific cookie name to use for session stickiness. Only relevant if balancing_method is set to 'cookie_based'."`
 
 	// CSPNonce toggles the replacement of the CSP nonce PSK with a fresh nonce on every response.
-	CSPNonce *bool `json:"csp_nonce,omitempty" jsonschema:"Security toggle: If true, the edge replaces the PSK placeholder (csp_nonce_psk) in the origin's response headers and body with a fresh nonce for every response. Requires an effective csp_nonce_psk."`
+	// It is not supported together with Caching 3.x (Brotli).
+	CSPNonce *bool `json:"csp_nonce,omitempty" jsonschema:"Security toggle: If true, the edge replaces the PSK placeholder (csp_nonce_psk) in the origin's response headers and body with a fresh nonce for every response. Requires an effective csp_nonce_psk. Not supported together with Caching 3.x (Brotli): the API refuses a subdomain that would combine both."`
 
 	// CSPNoncePSK is the placeholder the origin sends instead of a real nonce.
 	// It is sensitive: whoever knows it can make the edge insert a valid nonce.

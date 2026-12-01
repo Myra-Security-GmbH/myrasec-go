@@ -16,8 +16,10 @@ var ErrInvalidCSPNoncePSK = errors.New(`invalid CSP nonce PSK: it must start and
 
 var cspNoncePSKRegexp = regexp.MustCompile(CSPNoncePSKPattern)
 
-// ValidateCSPNoncePSK checks the passed PSK against CSPNoncePSKPattern.
-// It returns ErrInvalidCSPNoncePSK for every value that the MYRA API would refuse, including the empty string.
+// ValidateCSPNoncePSK checks whether the passed value can be stored as a CSP nonce PSK.
+// It returns ErrInvalidCSPNoncePSK for every value that does not match CSPNoncePSKPattern.
+// The empty string is not a PSK either, so it is refused here, although the MYRA API accepts it
+// in an update as the removal of the PSK on that level. The update functions do not check it.
 func ValidateCSPNoncePSK(psk string) error {
 	if !cspNoncePSKRegexp.MatchString(psk) {
 		return ErrInvalidCSPNoncePSK

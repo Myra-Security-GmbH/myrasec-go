@@ -6,11 +6,11 @@
   "valid": [
     {
       "value": "!vectors-valid-example-0001-long-form!",
-      "reason": "documentation example"
+      "reason": "long example"
     },
     {
       "value": "!vectors,valid-example-0002!",
-      "reason": "documentation example"
+      "reason": "example with a comma"
     },
     {
       "value": "!my-placeholder-123!",

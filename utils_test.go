@@ -14,6 +14,13 @@ func boolPtrStr(b *bool) string {
 	return fmt.Sprintf("%t", *b)
 }
 
+func stringPtrStr(s *string) string {
+	if s == nil {
+		return "nil"
+	}
+	return fmt.Sprintf("%q", *s)
+}
+
 func TestIntInSlice(t *testing.T) {
 	var result bool
 

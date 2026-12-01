@@ -94,7 +94,7 @@ type Settings struct {
 | CDN | bool | ~~Should this subdomain be used as Content Delivery Node (CDN). After enabling the CDN you will be able to create buckets and upload files using the Myra upload API.~~ **NOTE:** This setting is deprecated and has no effect anymore. |
 | ClientMaxBodySize | int | Sets the maximum allowed size of the client request body, specified in the “Content-Length” request header field. |
 | CookieName | string | Specifies the cookie name when balancing_method is cookie_based. |
-| CSPNonce | *bool | Enables or disables the replacement of the CSP nonce PSK with a fresh nonce for every response. See [CSP nonce settings](#csp-nonce-settings). |
+| CSPNonce | *bool | Enables or disables the replacement of the CSP nonce PSK with a fresh nonce for every response. Not supported together with Caching 3.x (Brotli). See [CSP nonce settings](#csp-nonce-settings). |
 | CSPNoncePSK | *string | The placeholder (PSK) the origin sends instead of a nonce. Sensitive. See [CSP nonce settings](#csp-nonce-settings). |
 | DiffieHellmanExchange | int | Defines the size of the Diffie-Hellman key exchange parameters in bits. Please, note that Java 6 and 7 do not support Diffie-Hellman parameters larger than 1024 bits. If your server expects to receive connections from java 6 clients and wants to enable PFS, it must provide a DHE parameter of 1024 bits. |
 | DisableForwardFor | *bool | Disable the forwarded for replacement. |
@@ -194,7 +194,7 @@ if err != nil {
 
 ## CSP nonce settings
 
-With `csp_nonce` on, the edge replaces the PSK (`csp_nonce_psk`) wherever the origin's response carries it, in the headers and in the body, with a fresh nonce for every response. The origin then sends the PSK instead of a nonce, for example `Content-Security-Policy: script-src 'nonce-!my-placeholder-123!'` and `<script nonce="!my-placeholder-123!">`. The API accepts both settings only where the CSP nonce feature is enabled; elsewhere a read does not return them and a write is refused as an unknown attribute.
+With `csp_nonce` on, the edge replaces the PSK (`csp_nonce_psk`) wherever the origin's response carries it, in the headers and in the body, with a fresh nonce for every response. The origin then sends the PSK instead of a nonce, for example `Content-Security-Policy: script-src 'nonce-!my-placeholder-123!'` and `<script nonce="!my-placeholder-123!">`. The API accepts both settings only where the CSP nonce feature is enabled. Elsewhere a read leaves them out, so the fields stay `nil`, and a request that writes one of them is refused as a whole with the violation `Unknown attribute`: the other settings of the same request are not saved either.
 
 Both settings inherit independently from the tag and the domain (`ALL-<domainId>.`): a subdomain can switch the replacement on and use the domain's PSK.
 
@@ -207,7 +207,10 @@ settingsData, err := api.ListSettingsFullContext(ctx, domainId, "www.example.com
 if err != nil {
 	log.Fatal(err)
 }
-allSettings, _ := settingsData.(*map[string]any)
+allSettings, ok := settingsData.(*map[string]any)
+if !ok || allSettings == nil {
+	log.Fatalf("unexpected answer %T", settingsData)
+}
 configured, _ := (*allSettings)["domain"].(map[string]any)
 inherited, _ := (*allSettings)["parent"].(map[string]any)
 _, ownSwitch := configured["csp_nonce"]
@@ -224,7 +227,9 @@ _, ownPSK := configured["csp_nonce_psk"]
 | `nil` (partial update only) | back to inherit | back to inherit |
 | `""` | refused by the API | back to inherit |
 
-Switching off keeps the PSK. The typed `Settings` struct never sends an omitted field, so it cannot send `nil`: use `UpdateSettingsPartialContext` (or `UpdateTagSettingsPartialContext`) to go back to inherit. Every update sends only the keys it contains, so other settings stay as they are.
+Switching off keeps the PSK. Use `UpdateSettingsPartialContext` (or `UpdateTagSettingsPartialContext`): it sends only the keys of the map, so other settings stay as they are, and `nil` sends a subdomain back to inherit.
+
+Do not send a `Settings` value read with `ListSettingsContext` back with the deprecated `UpdateSettingsContext`. The read holds the effective values, so the update would store the inherited PSK on the subdomain itself, and a later rotation on the domain or the tag would no longer reach it.
 
 ```go
 // enable with a PSK
@@ -241,9 +246,6 @@ _, err = api.UpdateSettingsPartialContext(ctx, map[string]any{"csp_nonce": nil, 
 
 // domain level
 _, err = api.UpdateSettingsPartialContext(ctx, map[string]any{"csp_nonce": true, "csp_nonce_psk": "!my-placeholder-123!"}, domainId, fmt.Sprintf("ALL-%d.", domainId))
-
-// typed
-_, err = api.UpdateSettingsContext(ctx, &myrasec.Settings{CSPNonce: myrasec.BoolPtr(true), CSPNoncePSK: myrasec.StringPtr("!my-placeholder-123!")}, domainId, "www.example.com")
 ```
 
 ### PSK format and validation
@@ -254,7 +256,9 @@ The API also refuses, as an `*myrasec.APIError` with violations:
 
 - switching the replacement on where no PSK applies (`csp_nonce_psk`),
 - removing a domain or tag PSK that a subdomain with the replacement on still uses (`csp_nonce_psk`),
-- switching it on for a subdomain that still sets the nonce through a manual configuration (`csp_nonce`).
+- switching the replacement on for a subdomain that uses Caching 3.x (Brotli), on the subdomain itself or through the domain or a tag (`csp_nonce`),
+- any change of `csp_nonce` or `csp_nonce_psk` for a subdomain that still sets the nonce through a manual configuration (`csp_nonce`),
+- deleting a settings tag that carries CSP nonce settings, or assigning it to or removing it from a subdomain, when a subdomain would then have the replacement on without a PSK or together with Caching 3.x (Brotli). The tag update or delete returns the violation for the tag's assignments.
 
 ### Sensitivity
 
