@@ -95,6 +95,13 @@ type DNSRecord struct {
 	// Enabled determines if the DNS record is active in the zone.
 	Enabled bool `json:"enabled" jsonschema:"Determines whether this DNS record is enabled (published) or disabled."`
 
+	// Paused indicates if the subdomain of the record is paused.
+	// It reflects the stored value for A, AAAA and CNAME records only, other record types
+	// always read false. An update of such a record mirrors the value onto every other A, AAAA
+	// and CNAME record with the same name. A write without the attribute sets it to false, so
+	// keep the value that was read when updating a record.
+	Paused bool `json:"paused,omitempty" jsonschema:"If true, the subdomain of the record is paused. Reflects the stored value for A, AAAA and CNAME records only, other record types always read false. An update mirrors the value onto every other A, AAAA and CNAME record with the same name. A write without the attribute sets it to false."`
+
 	// TTL (Time To Live) defines the cache duration in seconds for DNS resolvers.
 	TTL int `json:"ttl" jsonschema:"The Time To Live (TTL) in seconds. Controls how long DNS resolvers cache this record."`
 
@@ -125,6 +132,20 @@ type DNSRecord struct {
 	// Endpoints lists the Myra IP addresses serving this record, keyed by IP version ("ipv4"/"ipv6").
 	// This is a read-only, server-generated value returned for A, AAAA and CNAME records.
 	Endpoints DNSRecordEndpoints `json:"endpoints,omitempty" jsonschema:"The Myra IP addresses serving this record, keyed by IP version ('ipv4'/'ipv6'). Read-only, server-generated; returned for A, AAAA and CNAME records."`
+
+	// VHostID is the ID of the subdomain the record belongs to.
+	// This is a read-only, server-generated value.
+	VHostID int `json:"vhostId,omitempty" jsonschema:"The ID of the subdomain (VHost) the record belongs to. This is a read-only, server-generated value."`
+
+	// ServiceType is the type of the service behind the record: 1 (HTTP), 2 (MAIL), 3 (OTHER).
+	// This is a read-only value the API derives from the record type.
+	ServiceType int `json:"serviceType,omitempty" jsonschema:"The type of the service behind the record: 1 (HTTP, for A, AAAA and CNAME records), 2 (MAIL, for MX records), 3 (OTHER). This is a read-only value derived from the record type."`
+
+	// SSLCertTemplate is the host name of a subdomain of the same domain that has an SSL
+	// certificate. The API assigns that certificate to the subdomain of this record.
+	// It is only used on create and update, only takes effect while the subdomain has no
+	// certificate assigned yet and is never returned by the API.
+	SSLCertTemplate string `json:"sslCertTemplate,omitempty" jsonschema:"Write-only: the host name of a subdomain of the same domain that has an SSL certificate (e.g., 'www.example.com'). The API assigns that certificate to the subdomain of this record. Only takes effect while the subdomain has no certificate assigned yet. Omit it if no certificate should be assigned. Never returned by the API."`
 
 	// UpstreamOptions configures load balancing behavior for the origin.
 	UpstreamOptions *UpstreamOptions `json:"upstreamOptions,omitempty" jsonschema:"Configuration for load balancing and origin behavior (failover, weights) for this record."`

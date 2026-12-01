@@ -7,6 +7,7 @@ type Settings struct {
 	AntibotPostFloodThreshold   int      `json:"antibot_post_flood_threshold,omitempty"`
 	AntibotProofOfWork          *bool    `json:"antibot_proof_of_work,omitempty"`
 	AntibotProofOfWorkThreshold int      `json:"antibot_proof_of_work_threshold,omitempty"`
+	AuthorizationCaching        *bool    `json:"authorization_caching,omitempty"`
 	BalancingMethod             string   `json:"balancing_method,omitempty"`
 	BlockNotWhitelisted         *bool    `json:"block_not_whitelisted,omitempty"`
 	BlockTorNetwork             *bool    `json:"block_tor_network,omitempty"`
@@ -21,6 +22,8 @@ type Settings struct {
 	CDN                         bool     `json:"cdn,omitempty"`
 	ClientMaxBodySize           int      `json:"client_max_body_size,omitempty"`
 	CookieName                  string   `json:"cookie_name,omitempty"`
+	CSPNonce                    *bool    `json:"csp_nonce,omitempty"`
+	CSPNoncePSK                 *string  `json:"csp_nonce_psk,omitempty"`
 	DiffieHellmanExchange       int      `json:"diffie_hellman_exchange,omitempty"`
 	DisableForwardFor           *bool    `json:"disable_forwarded_for,omitempty"`
 	EnableOriginSNI             *bool    `json:"enable_origin_sni,omitempty"`
@@ -31,10 +34,12 @@ type Settings struct {
 	HSTSMaxAge                  int      `json:"hsts_max_age,omitempty"`
 	HSTSPreload                 *bool    `json:"hsts_preload,omitempty"`
 	HTTPOriginPort              int      `json:"http_origin_port,omitempty"`
+	IgnoreJSessionIDCookie      *bool    `json:"ignore_jsessionid_cookie,omitempty"`
 	IgnoreNoCache               *bool    `json:"ignore_nocache,omitempty"`
 	ImageOptimization           *bool    `json:"image_optimization,omitempty"`
 	IPLock                      *bool    `json:"ip_lock,omitempty"`
 	IPv6Active                  *bool    `json:"ipv6_active,omitempty"`
+	KeepImageMetadata           []string `json:"keep_image_metadata,omitempty"`
 	LimitAllowedHTTPMethod      []string `json:"limit_allowed_http_method,omitempty"`
 	LimitTLSVersion             []string `json:"limit_tls_version,omitempty"`
 	LogFormat                   string   `json:"log_format,omitempty"`
@@ -78,6 +83,7 @@ type Settings struct {
 | AntibotPostFloodThreshold | int | This parameter determines the frequency how often the puzzle has to be solved. The higher the value the less likely the puzzle needs to be solved. |
 | AntibotProofOfWork | *bool | Detection of valid clients by using a JavaScript based puzzle. |
 | AntibotProofOfWorkThreshold | int | This parameter determines the frequency how often the puzzle has to be solved. The higher the value the less likely the puzzle needs to be solved. |
+| AuthorizationCaching | *bool | Enables or disables caching of responses to requests with an `Authorization` header. The header is not part of the cache key, so a cached response may be served to clients with different or no credentials. Enable it only if the response is identical for all users. See [Settings of optional features](#settings-of-optional-features). |
 | BalancingMethod | string | Specifies with which method requests are balanced between upstream servers. The default behavior is the round-robin balancing. The value ip_hash will cause Myra to forward the same client IP always to the same upstream server. The value least_conn will cause Myra to forward the request to the upstream server with least connections. |
 | BlockNotWhitelisted | *bool | Block all IPs which are not whitelisted in the IP filter settings. |
 | BlockTorNetwork | *bool | Block traffic from the TOR network. |
@@ -92,6 +98,8 @@ type Settings struct {
 | CDN | bool | ~~Should this subdomain be used as Content Delivery Node (CDN). After enabling the CDN you will be able to create buckets and upload files using the Myra upload API.~~ **NOTE:** This setting is deprecated and has no effect anymore. |
 | ClientMaxBodySize | int | Sets the maximum allowed size of the client request body, specified in the “Content-Length” request header field. |
 | CookieName | string | Specifies the cookie name when balancing_method is cookie_based. |
+| CSPNonce | *bool | Enables or disables the replacement of the CSP nonce placeholder (`CSPNoncePSK`). The placeholder in the `Content-Security-Policy` header and in the response body is replaced with a new random nonce on every delivery, so pages with a strict Content Security Policy stay cacheable. Enabling it requires an effective `CSPNoncePSK`. See [Settings of optional features](#settings-of-optional-features). |
+| CSPNoncePSK | *string | The placeholder the origin sends instead of a nonce, in the CSP header (`script-src 'nonce-<placeholder>'`) and in the `nonce` attributes of inline scripts and styles. It starts and ends with `!` and has 8 to 126 lowercase letters, digits, `-`, `_` or `,` in between, for example `!my-placeholder-123!`. Treat it like a password: whoever knows it can give injected markup a valid nonce. The API returns it in clear text. A pointer to an empty string removes the value on this level. The API refuses the removal while `CSPNonce` is enabled for a subdomain that would be left without an effective placeholder. See [Settings of optional features](#settings-of-optional-features). |
 | DiffieHellmanExchange | int | Defines the size of the Diffie-Hellman key exchange parameters in bits. Please, note that Java 6 and 7 do not support Diffie-Hellman parameters larger than 1024 bits. If your server expects to receive connections from java 6 clients and wants to enable PFS, it must provide a DHE parameter of 1024 bits. |
 | DisableForwardFor | *bool | Disable the forwarded for replacement. |
 | EnableOriginSNI | *bool | Enable or disable origin SNI. |
@@ -102,10 +110,12 @@ type Settings struct {
 | HSTSMaxAge | int | Specified how long the HSTS header is valid before the browser has to revalidate. |
 | HSTSPreload | *bool | Allow the domain to be added to the HSTS preload list used by all major browsers (https://hstspreload.appspot.com/). |
 | HTTPOriginPort | int | Allows to set a port for communication with origin via HTTP. |
+| IgnoreJSessionIDCookie | *bool | Enables or disables ignoring the `JSESSIONID` cookie for caching. Responses with a `JSESSIONID` cookie are normally not cached. When enabled, the cookie is ignored and the `Cache-Control` headers of the origin are kept. See [Settings of optional features](#settings-of-optional-features). |
 | IgnoreNoCache | *bool | If activated, no-cache headers (Cache-Control: [private|no-store|no-cache]) will be ignored. |
 | ImageOptimization | *bool | Activate lossless optimization of JPEG and PNG images (recommended setting). |
 | IPLock | *bool | Prevent accidental IP address changes if activated. This setting is only available on "domain level" (general domain settings). |
 | IPv6Active | *bool | Allow connections via IPv6 to your systems. IPv4 connections will be forwarded in any case. |
+| KeepImageMetadata | []string | The image metadata types that image optimization keeps in optimized images: `exif` (camera and capture data), `icc` (color profile) and `xmp` (descriptive and rights data). Metadata that is not listed is removed to save space. An empty list keeps no metadata, even when a parent level keeps some. See [Settings of optional features](#settings-of-optional-features). |
 | LimitAllowedHTTPMethod | []string | Not selected HTTP methods will be blocked. |
 | LimitTLSVersion | []string | Only selected TLS versions will be used. |
 | LogFormat | string | Use a different log format. |
@@ -140,6 +150,22 @@ type Settings struct {
 | WAFLevelsEnable | []string | Level of applied Web Application Firewall rules. |
 | WAFPolicy | string | Default policy for the Web Application Firewall in case of rule error. |
 
+
+## Settings of optional features
+`AuthorizationCaching`, `CSPNonce`, `CSPNoncePSK`, `IgnoreJSessionIDCookie` and `KeepImageMetadata` belong to features that are not enabled on every API installation.
+
+- While a feature is not enabled, the API leaves its settings out of every answer. The fields then stay `nil` (or empty for `KeepImageMetadata`).
+- A request that writes such a setting is refused as a whole with the violation `Unknown attribute` for the setting: the other settings of the same request are not saved either. The update returns it as an `*APIError`.
+- An empty `KeepImageMetadata` list differs from an unset one: it keeps no metadata, even when the domain or a tag keeps some. The typed update leaves an empty list out of the request, so send it with the partial update:
+
+```go
+_, err := api.UpdateSettingsPartialContext(ctx, map[string]any{
+	"keep_image_metadata": []string{},
+}, domainId, "www.example.com")
+if err != nil {
+	log.Fatal(err)
+}
+```
 
 ## Read
 The listing operation returns a settings object for the given domainId and subdomain name.
