@@ -17,6 +17,12 @@ func getSSLProviderCredentialsMethods() map[string]APIMethod {
 			Method: http.MethodGet,
 			Result: []SSLProviderCredentials{},
 		},
+		"listSSLProviderNames": {
+			Name:   "listSSLProviderNames",
+			Action: "ssl/provider-names",
+			Method: http.MethodGet,
+			Result: []SSLProviderCredentialsSummary{},
+		},
 		"getSSLProviderCredentials": {
 			Name:               "getSSLProviderCredentials",
 			Action:             "ssl/providers/%d",
@@ -55,7 +61,8 @@ func getSSLProviderCredentialsMethods() map[string]APIMethod {
 // D-Trust) that Myra Managed Certificates are requested with. A managed certificate request
 // references them through its SSLProviderCredentialsID. The endpoints require the
 // "Myra-Certificate" organization feature and a root group member or organization admin;
-// every other caller receives HTTP 403.
+// every other caller receives HTTP 403. The exception is ListSSLProviderNamesContext, which
+// returns the short form SSLProviderCredentialsSummary to more users.
 type SSLProviderCredentials struct {
 	// ID is the unique identifier for the provider credentials.
 	// This value is server-generated and required for update and delete operations.
@@ -181,6 +188,57 @@ func (api *API) ListSSLProviderCredentialsContext(ctx context.Context, params ma
 	}
 
 	res, ok := result.(*[]SSLProviderCredentials)
+	if !ok {
+		return nil, fmt.Errorf("unexpected result type %T", result)
+	}
+	return *res, nil
+}
+
+// SSLProviderCredentialsSummary is the short form of SSL provider credentials: what is
+// needed to pick credentials for a managed certificate request, without the account data
+// and the secrets. See ListSSLProviderNamesContext.
+type SSLProviderCredentialsSummary struct {
+	// ID is the unique identifier of the credentials, the value a certificate request
+	// takes as SSLProviderCredentialsID.
+	ID int `json:"id" jsonschema:"The unique identifier of the provider credentials. Read-only."`
+
+	// Name is the user-defined label of the credentials.
+	Name string `json:"name" jsonschema:"The user-defined label of the credentials. Read-only."`
+
+	// Provider is the certificate provider the credentials belong to: SSLProviderSectigo
+	// or SSLProviderDTrust.
+	Provider string `json:"provider" jsonschema:"The certificate provider the credentials belong to. Possible values: 'SECTIGO', 'DTRUST'. Read-only."`
+}
+
+// ListSSLProviderNamesContext returns the SSL provider credentials of the organization in
+// their short form: ID, name and provider.
+//
+// Unlike ListSSLProviderCredentialsContext it is open to every user who may read managed
+// certificate requests, members of sub groups included. The organization needs the
+// "Myra-Certificate" feature.
+//
+// The optional params are "provider", "search", "page" and "pageSize". The API returns
+// one page per request: the first 50 entries without paging params, all entries with a
+// "pageSize" of "-1". Do not combine that with a "page" above 1, the API then skips
+// entries.
+//
+// "provider" takes "SECTIGO" or "DTRUST" in upper case (SSLProviderSectigo,
+// SSLProviderDTrust). The API ignores any other value, a lower case one included. It
+// then returns the credentials of all providers: check Provider of an entry before
+// using it.
+func (api *API) ListSSLProviderNamesContext(ctx context.Context, params map[string]string) ([]SSLProviderCredentialsSummary, error) {
+	if _, ok := api.methods["listSSLProviderNames"]; !ok {
+		return nil, fmt.Errorf("passed action [%s] is not supported", "listSSLProviderNames")
+	}
+
+	definition := api.methods["listSSLProviderNames"]
+
+	result, err := api.call(ctx, definition, params)
+	if err != nil {
+		return nil, err
+	}
+
+	res, ok := result.(*[]SSLProviderCredentialsSummary)
 	if !ok {
 		return nil, fmt.Errorf("unexpected result type %T", result)
 	}

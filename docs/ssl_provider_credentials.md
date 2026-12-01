@@ -5,7 +5,7 @@ SSL provider credentials store the account of an enterprise certificate authorit
 ## Requirements
 
 - The organization needs the `Myra-Certificate` feature, which is enabled by Myra support.
-- Every operation requires a member of the root user group of the organization or an organization administrator. Members of sub groups receive HTTP 403.
+- Every operation requires a member of the root user group of the organization or an organization administrator. Members of sub groups receive HTTP 403. The only exception is [List names](#list-names).
 
 ```go
 type SSLProviderCredentials struct {
@@ -95,6 +95,48 @@ It is possible to pass a map of parameters (`map[string]string`) to the `ListSSL
 | `search` | Restrict the result to credentials whose name, email or EAB key identifier contains the search string. | null |
 | `page` | Specify the page of the result. | 1 |
 | `pageSize` | Specify the amount of results in the response. | 50 |
+
+## List names
+`ListSSLProviderNamesContext` returns the credentials of the organization in a short form: `ID`, `Name` and `Provider`. The account data and the secrets are never part of the result.
+
+Unlike the other operations it is open to every user who may read managed certificate requests, members of sub groups included. It is what such a user needs to pick the credentials for a [managed certificate request](./ssl_certificate_request.md).
+
+```go
+type SSLProviderCredentialsSummary struct {
+	ID       int    `json:"id"`
+	Name     string `json:"name"`
+	Provider string `json:"provider"`
+}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `ID` | int | The identifier of the credentials, the value a certificate request takes as `SSLProviderCredentialsID`. |
+| `Name` | string | The user-defined label of the credentials. |
+| `Provider` | string | The certificate provider the credentials belong to: `SECTIGO` or `DTRUST`. |
+
+### Example
+```go
+names, err := api.ListSSLProviderNamesContext(ctx, map[string]string{"provider": myrasec.SSLProviderDTrust})
+if err != nil {
+    log.Fatal(err)
+}
+
+for _, n := range names {
+    log.Println(n.ID, n.Name, n.Provider)
+}
+```
+
+It is possible to pass a map of parameters (`map[string]string`) to the `ListSSLProviderNamesContext` function.
+
+| Name | Description | Default |
+|---|---|---|
+| `provider` | Restrict the result to one provider: `SECTIGO` or `DTRUST`, in upper case. The API ignores any other value, a lower case one included. It then returns the credentials of all providers. | null |
+| `search` | Restrict the result to credentials that match the search string. | null |
+| `page` | Specify the page of the result. | 1 |
+| `pageSize` | Specify the amount of results in the response. `-1` returns all entries on one page. Do not combine it with a `page` above 1, the API then skips entries. | 50 |
+
+The API does not report a `provider` value it ignores. Check the `Provider` of an entry before using it.
 
 ## Read
 The read operation returns a single credentials object by its `ID`.

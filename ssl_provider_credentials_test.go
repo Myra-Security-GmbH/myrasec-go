@@ -1,6 +1,7 @@
 package myrasec
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -85,6 +86,85 @@ func TestListSSLProviderCredentials(t *testing.T) {
 	sent := requests.last(t)
 	if sent.Query.Get("provider") != "SECTIGO" || sent.Query.Get("search") != "OV" {
 		t.Errorf("Expected provider and search query parameters, got [%s]", sent.Query.Encode())
+	}
+}
+
+// TestListSSLProviderNames checks the route, the parameters and that the short form is
+// decoded.
+func TestListSSLProviderNames(t *testing.T) {
+	api, requests := newTestAPI(t, map[string]testResponse{
+		"GET /ssl/provider-names": {Status: http.StatusOK, Body: `{"error": false, "violationList": [], "warningList": [], "pageSize": 50, "page": 1, "count": 2, "data": [
+			{"id": 3, "name": "Sectigo OV", "provider": "SECTIGO"},
+			{"id": 4, "name": "D-Trust", "provider": "DTRUST"}
+		]}`},
+	})
+
+	params := map[string]string{"provider": SSLProviderSectigo, "search": "OV", "page": "2", "pageSize": "10"}
+
+	names, err := api.ListSSLProviderNamesContext(context.Background(), params)
+	if err != nil {
+		t.Fatalf("Expected no error, got %v", err)
+	}
+
+	sent := requests.last(t)
+	if sent.Method != http.MethodGet || sent.Path != "/ssl/provider-names" {
+		t.Errorf("Expected GET /ssl/provider-names, got %s %s", sent.Method, sent.Path)
+	}
+	if len(sent.Query) != len(params) {
+		t.Errorf("Expected %d parameters, got %v", len(params), sent.Query)
+	}
+	for name, value := range params {
+		if got := sent.Query.Get(name); got != value {
+			t.Errorf("Expected the parameter %s=%s, got %q", name, value, got)
+		}
+	}
+
+	if len(names) != 2 {
+		t.Fatalf("Expected 2 entries, got %v", names)
+	}
+	if want := (SSLProviderCredentialsSummary{ID: 3, Name: "Sectigo OV", Provider: SSLProviderSectigo}); names[0] != want {
+		t.Errorf("Expected the entry %+v, got %+v", want, names[0])
+	}
+	if want := (SSLProviderCredentialsSummary{ID: 4, Name: "D-Trust", Provider: SSLProviderDTrust}); names[1] != want {
+		t.Errorf("Expected the entry %+v, got %+v", want, names[1])
+	}
+}
+
+// TestListSSLProviderNamesEmpty covers an organization without credentials: an empty
+// list and no error.
+func TestListSSLProviderNamesEmpty(t *testing.T) {
+	api, requests := newTestAPI(t, map[string]testResponse{
+		"GET /ssl/provider-names": {Status: http.StatusOK, Body: `{"error": false, "violationList": [], "warningList": [], "pageSize": 50, "page": 1, "count": 0, "data": []}`},
+	})
+
+	names, err := api.ListSSLProviderNamesContext(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("Expected no error, got %v", err)
+	}
+	if len(names) != 0 {
+		t.Errorf("Expected no entries, got %v", names)
+	}
+	if query := requests.last(t).Query; len(query) != 0 {
+		t.Errorf("Expected no parameters, got %v", query)
+	}
+}
+
+// TestListSSLProviderNamesDenied covers a user without the permission to read managed
+// certificate requests and an organization without the feature: the 403 reaches the caller
+// as an APIError.
+func TestListSSLProviderNamesDenied(t *testing.T) {
+	api, _ := newTestAPI(t, map[string]testResponse{
+		"GET /ssl/provider-names": {Status: http.StatusForbidden, Body: ""},
+	})
+
+	names, err := api.ListSSLProviderNamesContext(context.Background(), nil)
+
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusForbidden {
+		t.Fatalf("Expected an *APIError with status 403 but got %v", err)
+	}
+	if names != nil {
+		t.Errorf("Expected no entries, got %v", names)
 	}
 }
 
