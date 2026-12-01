@@ -62,6 +62,7 @@ func main() {
 - [Tag WAF rule](./docs/tag_wafrule.md)
 - [Tag Information](./docs/tag_information.md)
 - [Statistics](./docs/statistics.md)
+- [Statistics reports](./docs/statistics_reports.md)
 - [CacheClear](./docs/cacheclear.md)
 - [General Domain settings](./docs/general_domain_settings.md)
 - [WAF](./docs/waf.md)
