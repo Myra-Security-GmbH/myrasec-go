@@ -33,6 +33,7 @@ func initializeMethods() map[string]APIMethod {
 		getCacheSettingMethods(),
 		getDNSRecordMethods(),
 		getDomainMethods(),
+		getDomainVerificationMethods(),
 		getErrorPageMethods(),
 		getIPFilterMethods(),
 		getIPRangeMethods(),

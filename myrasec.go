@@ -92,6 +92,9 @@ type Response struct {
 type Violation struct {
 	Path    string `json:"propertypath,omitempty"`
 	Message string `json:"message,omitempty"`
+	// Code identifies the kind of violation independent of the language of the message.
+	// The API sets it for some violations only.
+	Code string `json:"code,omitempty"`
 }
 
 // Warning defines a warning VO, returned by the MYRA API
@@ -377,6 +380,7 @@ func (api *API) call(ctx context.Context, definition APIMethod, payload ...any) 
 	if !intInSlice(resp.StatusCode, []int{
 		http.StatusOK,
 		http.StatusCreated,
+		http.StatusAccepted,
 		http.StatusNoContent,
 	}) {
 		return nil, newAPIError(resp)
