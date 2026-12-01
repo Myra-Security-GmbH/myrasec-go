@@ -5,20 +5,20 @@
   "notes": "Match the whole value with no trimming or case folding. PHP needs the D modifier (/^![a-z0-9_,-]{8,126}!$/D) so that $ does not accept a trailing newline. All values are made up: PSKs are sensitive, so real customer PSKs never go into this file.",
   "valid": [
     {
-      "value": "!mammoth-voiceless-8491754-recording-negotiation!",
-      "reason": "wiki example"
+      "value": "!vectors-valid-example-0001-long-form!",
+      "reason": "documentation example"
     },
     {
-      "value": "!3af22msztb3grt-qn,kx5exerbto-d!",
-      "reason": "wiki example"
+      "value": "!vectors,valid-example-0002!",
+      "reason": "documentation example"
     },
     {
       "value": "!my-placeholder-123!",
-      "reason": "epic tooltip example (EN)"
+      "reason": "documentation example (EN)"
     },
     {
       "value": "!mein-platzhalter-123!",
-      "reason": "epic tooltip example (DE)"
+      "reason": "documentation example (DE)"
     },
     {
       "value": "!00000000!",

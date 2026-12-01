@@ -11,6 +11,8 @@ import (
 	"testing"
 )
 
+type testCSPNoncePSK string
+
 type cspNoncePSKVector struct {
 	Value  string `json:"value"`
 	Reason string `json:"reason"`
@@ -228,10 +230,18 @@ func TestUpdateSettingsPartialCSPNonce(t *testing.T) {
 			want:     map[string]any{},
 		},
 		{
-			name:     "PSK of another type left to the API",
-			settings: map[string]any{"csp_nonce_psk": float64(12345678)},
-			body:     `{"error":false,"violationList":[],"warningList":[],"data":[{"csp_nonce_psk":12345678}]}`,
-			want:     map[string]any{"csp_nonce_psk": float64(12345678)},
+			name:     "PSK as a named string type",
+			settings: map[string]any{"csp_nonce_psk": testCSPNoncePSK("!named-type-psk-01!")},
+			sent:     map[string]any{"csp_nonce_psk": "!named-type-psk-01!"},
+			body:     `{"error":false,"violationList":[],"warningList":[],"data":[{"csp_nonce_psk":"!named-type-psk-01!"}]}`,
+			want:     map[string]any{"csp_nonce_psk": "!named-type-psk-01!"},
+		},
+		{
+			name:     "PSK removed with a nil *string",
+			settings: map[string]any{"csp_nonce_psk": (*string)(nil)},
+			sent:     map[string]any{"csp_nonce_psk": nil},
+			body:     `{"error":false,"violationList":[],"warningList":[],"data":[[]]}`,
+			want:     map[string]any{},
 		},
 	}
 
@@ -269,7 +279,8 @@ func TestUpdateSettingsPartialCSPNonce(t *testing.T) {
 			})
 		}
 
-		for _, psk := range []any{"!SECRET!", StringPtr(" !my-psk-1234!")} {
+		named := testCSPNoncePSK("!Named-Type!")
+		for _, psk := range []any{"!SECRET!", StringPtr(" !my-psk-1234!"), named, &named, float64(12345678), true} {
 			t.Run(update.name+"/invalid PSK", func(t *testing.T) {
 				api, requests := newTestAPI(t, map[string]testResponse{})
 
@@ -285,7 +296,7 @@ func TestUpdateSettingsPartialCSPNonce(t *testing.T) {
 	}
 }
 
-func TestListSettingsCSPNonceExplicitOffAndNotSet(t *testing.T) {
+func TestListSettingsCSPNonceEffectiveOffAndNotSet(t *testing.T) {
 	api, _ := newTestAPI(t, map[string]testResponse{
 		"GET /domain/1/www.example.com/settings": {Status: http.StatusOK, Body: `{"csp_nonce":false,"waf_enable":true}`},
 		"GET /domain/1/ALL-1./settings":          {Status: http.StatusOK, Body: `{"waf_enable":true}`},

@@ -200,7 +200,7 @@ Both settings inherit independently from the tag and the domain (`ALL-<domainId>
 
 ### Reading: configured or inherited
 
-`ListSettingsContext` returns the effective values. A nil field means that the setting applies nowhere; a pointer to `false` is an explicit off. To tell a value configured on this level from an inherited one, use `ListSettingsFullContext`: `domain` holds the values stored on the requested level, `parent` the values it inherits.
+`ListSettingsContext` returns the effective values: a nil field means that the setting applies nowhere, and `false` can be set on this level or inherited. To tell a value configured on this level from an inherited one, use `ListSettingsFullContext`: `domain` holds the values stored on the requested level, `parent` the values it inherits.
 
 ```go
 settingsData, err := api.ListSettingsFullContext(ctx, domainId, "www.example.com", nil)
@@ -248,7 +248,7 @@ _, err = api.UpdateSettingsContext(ctx, &myrasec.Settings{CSPNonce: myrasec.Bool
 
 ### PSK format and validation
 
-A PSK starts and ends with `!` and has 8 to 126 characters of `a-z`, `0-9`, `_`, `,` and `-` in between (`myrasec.CSPNoncePSKPattern`). The whole value has to match: it is neither trimmed nor lowercased. The update functions check a PSK before they send anything and return `myrasec.ErrInvalidCSPNoncePSK` for an invalid one; `nil` and `""` are not checked, because they remove the PSK. `myrasec.ValidateCSPNoncePSK` runs the same check on its own. The error never contains the PSK.
+A PSK starts and ends with `!` and has 8 to 126 characters of `a-z`, `0-9`, `_`, `,` and `-` in between (`myrasec.CSPNoncePSKPattern`). The whole value has to match: it is neither trimmed nor lowercased. The update functions check a PSK before they send anything and return `myrasec.ErrInvalidCSPNoncePSK` for an invalid one; `nil` and `""` are not checked, because they remove the PSK. In a partial update, any string type or pointer to one is checked, and a value that is not a string is refused. `myrasec.ValidateCSPNoncePSK` runs the same check on its own. The error never contains the PSK.
 
 The API also refuses, as an `*myrasec.APIError` with violations:
 
@@ -258,7 +258,15 @@ The API also refuses, as an `*myrasec.APIError` with violations:
 
 ### Sensitivity
 
-Anyone who knows the PSK can make the edge insert a valid nonce into content they control. Never log it or put it in error messages, and rotate a PSK that has been disclosed. Change the configuration first, then the origin, then clear the cache: while the origin still sends the old PSK, the edge does not replace it.
+Anyone who knows the PSK can give injected markup a valid nonce. Generate it randomly with at least 32 characters and treat it like a password: never log it or put it in error messages.
+
+The edge configuration may change only while no response carries a PSK, because the edges load a new configuration at different times. A PSK that reached a visitor unchanged counts as compromised and must never be used again. To rotate the PSK:
+
+1. Let every origin server serve its policy without the PSK (header and body), clear the cache and wait until it took effect.
+2. Save the new PSK and wait until the configuration build is done for every affected subdomain and has reached the edges.
+3. Put the new PSK on the origin, header and body in one deploy.
+
+Switch the replacement off only after the origin serves its policy without the PSK and the cache is cleared. Switching it on again keeps the stored PSK: do that only if that PSK was never sent to a visitor unchanged, otherwise save a new PSK first. The settings descriptions in the MYRA API documentation describe the build status checks for step 2.
 
 ## Private key settings
 

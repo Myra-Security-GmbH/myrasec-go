@@ -2,6 +2,7 @@ package myrasec
 
 import (
 	"errors"
+	"reflect"
 	"regexp"
 )
 
@@ -32,14 +33,24 @@ func (s *Settings) validateCSPNoncePSK() error {
 }
 
 func validatePartialCSPNoncePSK(settings map[string]any) error {
-	switch psk := settings["csp_nonce_psk"].(type) {
-	case string:
-		return validateCSPNoncePSKValue(&psk)
-	case *string:
-		return validateCSPNoncePSKValue(psk)
-	default:
+	value, ok := settings["csp_nonce_psk"]
+	if !ok || value == nil {
 		return nil
 	}
+
+	rv := reflect.ValueOf(value)
+	if rv.Kind() == reflect.Pointer {
+		if rv.IsNil() {
+			return nil
+		}
+		rv = rv.Elem()
+	}
+	if rv.Kind() != reflect.String {
+		return ErrInvalidCSPNoncePSK
+	}
+
+	psk := rv.String()
+	return validateCSPNoncePSKValue(&psk)
 }
 
 func validateCSPNoncePSKValue(psk *string) error {
