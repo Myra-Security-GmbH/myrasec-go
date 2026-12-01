@@ -497,6 +497,41 @@ func decodeSingleElementResponse(resp *http.Response, definition APIMethod) (any
 	return prepareSingleElementResult(*res, definition)
 }
 
+// decodeObjectDataResponse decodes a response whose "data" is a JSON object rather than an
+// array, so the standard decoders cannot be used. The permission check
+// ({"isAuthorized": bool}) and the value lists of the WAF answer this way.
+func decodeObjectDataResponse(resp *http.Response, definition APIMethod) (any, error) {
+	var raw struct {
+		Error         bool            `json:"error"`
+		ErrorMessage  string          `json:"errorMessage"`
+		ViolationList []*Violation    `json:"violationList,omitempty"`
+		Data          json.RawMessage `json:"data"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		return nil, err
+	}
+
+	if raw.Error {
+		return nil, newAPIErrorFromEnvelope(resp.StatusCode, raw.ErrorMessage, raw.ViolationList)
+	}
+
+	if definition.Result == nil {
+		return raw.Data, nil
+	}
+
+	if len(raw.Data) == 0 {
+		return nil, fmt.Errorf("empty data in API response")
+	}
+
+	retValue := reflect.New(reflect.TypeOf(definition.Result))
+	res := retValue.Interface()
+	if err := json.NewDecoder(bytes.NewReader(raw.Data)).Decode(res); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
 // decodeBaseResponse decodes the passed http.Response to a Response struct for further processing
 func decodeBaseResponse(resp *http.Response) (*Response, error) {
 	var res Response

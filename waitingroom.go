@@ -2,6 +2,8 @@ package myrasec
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -47,6 +49,13 @@ func getWaitingRoomMethods() map[string]APIMethod {
 			Method:             http.MethodGet,
 			Result:             WaitingRoom{},
 			ResponseDecodeFunc: decodeSingleElementResponse,
+		},
+		"getWaitingRoomFeature": {
+			Name:               "getWaitingRoomFeature",
+			Action:             "waiting-rooms/feature",
+			Method:             http.MethodGet,
+			Result:             WaitingRoomFeature{},
+			ResponseDecodeFunc: decodeWaitingRoomFeatureResponse,
 		},
 	}
 }
@@ -96,6 +105,75 @@ type WaitingRoom struct {
 
 	// Content contains the HTML code displayed to users in the queue.
 	Content string `json:"content" jsonschema:"The raw HTML content displayed to visitors while they are in the waiting queue."`
+}
+
+// WaitingRoomFeature tells whether the organization of the caller can use waiting rooms
+// and how many of them, see GetWaitingRoomFeatureContext.
+type WaitingRoomFeature struct {
+	// Visible tells whether the organization has the product that waiting rooms are part
+	// of. It does not say that waiting rooms can be used, see Enabled.
+	Visible bool `json:"visible" jsonschema:"Whether the organization has the product that waiting rooms are part of. Read-only."`
+
+	// Enabled tells whether the feature is active and waiting rooms can be used.
+	Enabled bool `json:"enabled" jsonschema:"Whether the waiting room feature is active and can be used. Read-only."`
+
+	// Limit is the maximum number of waiting rooms. It is 0 while the feature is not
+	// enabled.
+	Limit int `json:"limit" jsonschema:"The maximum number of waiting rooms. Read-only."`
+
+	// NumberOfRooms is the number of waiting rooms of the organization the caller may
+	// read. The API counts all waiting rooms of the organization against Limit, so for a
+	// caller who may not read all of them a create can be refused although NumberOfRooms
+	// is below Limit.
+	NumberOfRooms int `json:"numberOfRooms" jsonschema:"The number of waiting rooms of the organization the caller may read. Read-only."`
+}
+
+// decodeWaitingRoomFeatureResponse decodes the answer of GET /waiting-rooms/feature. The
+// API returns the object itself, without the usual envelope around it, so the standard
+// decoders cannot be used. An answer without the attribute "enabled" is not the expected
+// object and is reported as an error instead of a feature with zero values.
+func decodeWaitingRoomFeatureResponse(resp *http.Response, _ APIMethod) (any, error) {
+	var raw struct {
+		Visible       bool  `json:"visible"`
+		Enabled       *bool `json:"enabled"`
+		Limit         int   `json:"limit"`
+		NumberOfRooms int   `json:"numberOfRooms"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		return nil, err
+	}
+
+	if raw.Enabled == nil {
+		return nil, errors.New("unexpected API response: no waiting room feature information")
+	}
+
+	return &WaitingRoomFeature{
+		Visible:       raw.Visible,
+		Enabled:       *raw.Enabled,
+		Limit:         raw.Limit,
+		NumberOfRooms: raw.NumberOfRooms,
+	}, nil
+}
+
+// GetWaitingRoomFeatureContext returns whether the organization of the caller can use
+// waiting rooms, the maximum number of them and how many the caller can see.
+func (api *API) GetWaitingRoomFeatureContext(ctx context.Context) (*WaitingRoomFeature, error) {
+	if _, ok := api.methods["getWaitingRoomFeature"]; !ok {
+		return nil, fmt.Errorf("passed action [%s] is not supported", "getWaitingRoomFeature")
+	}
+
+	result, err := api.call(ctx, api.methods["getWaitingRoomFeature"])
+	if err != nil {
+		return nil, err
+	}
+
+	feature, ok := result.(*WaitingRoomFeature)
+	if !ok {
+		return nil, fmt.Errorf("unexpected result type %T", result)
+	}
+
+	return feature, nil
 }
 
 // ListWaitingRoomsForDomainContext returns a slice containing all visible waiting rooms for domain

@@ -1,12 +1,9 @@
 package myrasec
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
-	"reflect"
 
 	"github.com/Myra-Security-GmbH/myrasec-go/v2/pkg/types"
 )
@@ -69,7 +66,7 @@ func getPermissionMethods() map[string]APIMethod {
 			Action:             "user/permissions/check",
 			Method:             http.MethodPost,
 			Result:             PermissionCheckResult{},
-			ResponseDecodeFunc: decodePermissionCheckResponse,
+			ResponseDecodeFunc: decodeObjectDataResponse,
 		},
 		"listUserPermissions": {
 			Name:   "listUserPermissions",
@@ -380,39 +377,4 @@ func (api *API) RemoveUserGroupPermissionContext(ctx context.Context, permission
 // Deprecated: use RemoveUserGroupPermissionContext.
 func (api *API) RemoveUserGroupPermission(permission *ObjectPermission, groupID int) (*ObjectPermission, error) {
 	return api.RemoveUserGroupPermissionContext(context.Background(), permission, groupID)
-}
-
-// decodePermissionCheckResponse decodes the response of POST /user/permissions/check.
-// Unlike most endpoints, the API returns "data" as a JSON object ({"isAuthorized": bool})
-// rather than an array, so the standard decoders cannot be used.
-func decodePermissionCheckResponse(resp *http.Response, definition APIMethod) (any, error) {
-	var raw struct {
-		Error         bool            `json:"error"`
-		ErrorMessage  string          `json:"errorMessage"`
-		ViolationList []*Violation    `json:"violationList,omitempty"`
-		Data          json.RawMessage `json:"data"`
-	}
-
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
-		return nil, err
-	}
-
-	if raw.Error {
-		return nil, newAPIErrorFromEnvelope(resp.StatusCode, raw.ErrorMessage, raw.ViolationList)
-	}
-
-	if definition.Result == nil {
-		return raw.Data, nil
-	}
-
-	if len(raw.Data) == 0 {
-		return nil, fmt.Errorf("empty data in API response")
-	}
-
-	retValue := reflect.New(reflect.TypeOf(definition.Result))
-	res := retValue.Interface()
-	if err := json.NewDecoder(bytes.NewReader(raw.Data)).Decode(res); err != nil {
-		return nil, err
-	}
-	return res, nil
 }

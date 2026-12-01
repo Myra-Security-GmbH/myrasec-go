@@ -114,7 +114,7 @@ func TestDecodePermissionCheckResponseAuthorized(t *testing.T) {
 		Body:   io.NopCloser(bytes.NewBufferString(`{"error":false,"data":{"isAuthorized":true}}`)),
 	}
 
-	result, err := decodePermissionCheckResponse(&resp, methods["checkMyPermission"])
+	result, err := decodeObjectDataResponse(&resp, methods["checkMyPermission"])
 	if err != nil {
 		t.Errorf("Expected not to get an error but got [%s]", err.Error())
 	}
@@ -137,7 +137,7 @@ func TestDecodePermissionCheckResponseUnauthorized(t *testing.T) {
 		Body:   io.NopCloser(bytes.NewBufferString(`{"error":false,"data":{"isAuthorized":false}}`)),
 	}
 
-	result, err := decodePermissionCheckResponse(&resp, methods["checkMyPermission"])
+	result, err := decodeObjectDataResponse(&resp, methods["checkMyPermission"])
 	if err != nil {
 		t.Errorf("Expected not to get an error but got [%s]", err.Error())
 	}
@@ -160,7 +160,7 @@ func TestDecodePermissionCheckResponseError(t *testing.T) {
 		Body:   io.NopCloser(bytes.NewBufferString(`{"error":true,"violationList":[{"propertypath":"action","message":"invalid action"}]}`)),
 	}
 
-	_, err := decodePermissionCheckResponse(&resp, methods["checkMyPermission"])
+	_, err := decodeObjectDataResponse(&resp, methods["checkMyPermission"])
 	if err == nil {
 		t.Error("Expected to get an error but got nil")
 	}
@@ -174,7 +174,7 @@ func TestDecodePermissionCheckResponseInvalidBody(t *testing.T) {
 		Body:   io.NopCloser(bytes.NewBufferString(`{"this will not work": func(){}}`)),
 	}
 
-	_, err := decodePermissionCheckResponse(&resp, methods["checkMyPermission"])
+	_, err := decodeObjectDataResponse(&resp, methods["checkMyPermission"])
 	if err == nil {
 		t.Error("Expected to get an error but got nil")
 	}
