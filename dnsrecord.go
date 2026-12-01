@@ -43,6 +43,24 @@ func getDNSRecordMethods() map[string]APIMethod {
 			Method: http.MethodDelete,
 			Result: DNSRecord{},
 		},
+		"listDNSRecordsForSubdomain": {
+			Name:   "listDNSRecordsForSubdomain",
+			Action: "domain/%d/vhost/%d/dns-records",
+			Method: http.MethodGet,
+			Result: []DNSRecord{},
+		},
+		"listLoadBalancing": {
+			Name:   "listLoadBalancing",
+			Action: "domain/%d/load-balancing",
+			Method: http.MethodGet,
+			Result: []DNSRecord{},
+		},
+		"updateDNSRecordLoadBalancing": {
+			Name:   "updateDNSRecordLoadBalancing",
+			Action: "domain/%d/dns-records/%d/load-balancing",
+			Method: http.MethodPut,
+			Result: DNSRecord{},
+		},
 	}
 }
 
@@ -339,4 +357,100 @@ func (api *API) DeleteDNSRecordContext(ctx context.Context, record *DNSRecord, d
 // Deprecated: use DeleteDNSRecordContext.
 func (api *API) DeleteDNSRecord(record *DNSRecord, domainId int) (*DNSRecord, error) {
 	return api.DeleteDNSRecordContext(context.Background(), record, domainId)
+}
+
+// ListDNSRecordsForSubdomainContext returns the DNS records of one subdomain of a domain.
+// The subdomain is identified by its ID (VHost.ID).
+//
+// Supported parameters are recordTypes (comma separated list of record types) and
+// activeOnly. The API returns all records in one answer: page and pageSize have no effect.
+func (api *API) ListDNSRecordsForSubdomainContext(ctx context.Context, domainId int, subDomainId int, params map[string]string) ([]DNSRecord, error) {
+	if _, ok := api.methods["listDNSRecordsForSubdomain"]; !ok {
+		return nil, fmt.Errorf("passed action [%s] is not supported", "listDNSRecordsForSubdomain")
+	}
+
+	definition := api.methods["listDNSRecordsForSubdomain"]
+	definition.Action = fmt.Sprintf(definition.Action, domainId, subDomainId)
+
+	result, err := api.call(ctx, definition, params)
+	if err != nil {
+		return nil, err
+	}
+
+	res, ok := result.(*[]DNSRecord)
+	if !ok {
+		return nil, fmt.Errorf("unexpected result type %T", result)
+	}
+	return *res, nil
+}
+
+// ListLoadBalancingContext returns the DNS records of a domain together with their load
+// balancing options (DNSRecord.UpstreamOptions). Unlike ListDNSRecordsContext it also returns
+// the records the user may only read for load balancing.
+//
+// The list holds the records of all types and every record comes with an options object.
+// Only A, AAAA and CNAME records can have load balancing options: options with the ID 0
+// stand for a record of another type or for a record whose options were never saved. Pass
+// the parameter recordTypes to restrict the list. Further supported parameters are search,
+// activeOnly, page and pageSize.
+func (api *API) ListLoadBalancingContext(ctx context.Context, domainId int, params map[string]string) ([]DNSRecord, error) {
+	if _, ok := api.methods["listLoadBalancing"]; !ok {
+		return nil, fmt.Errorf("passed action [%s] is not supported", "listLoadBalancing")
+	}
+
+	definition := api.methods["listLoadBalancing"]
+	definition.Action = fmt.Sprintf(definition.Action, domainId)
+
+	result, err := api.call(ctx, definition, params)
+	if err != nil {
+		return nil, err
+	}
+
+	res, ok := result.(*[]DNSRecord)
+	if !ok {
+		return nil, fmt.Errorf("unexpected result type %T", result)
+	}
+	return *res, nil
+}
+
+// UpdateDNSRecordLoadBalancingContext changes the load balancing options of the DNS record
+// with the given identifier and returns the updated record. Nothing else of the record is
+// changed. The permission to edit the load balancing of the record is enough for it, the
+// permission to edit the record itself is not required.
+//
+// The API only accepts it for A, AAAA and CNAME records. Pass the options the record was read
+// with and change the values: the API finds the stored options by ID and refuses the update
+// when Modified does not match them. All values are written, so set Weight (at least 1),
+// MaxFails and FailTimeout too when only Backup or Down change.
+//
+// Options with the ID 0 are sent without an ID and are stored as new options. That is only
+// meant for a record that has none yet, which is a record that was read with the ID 0.
+func (api *API) UpdateDNSRecordLoadBalancingContext(ctx context.Context, options *UpstreamOptions, domainId int, recordId int) (*DNSRecord, error) {
+	if _, ok := api.methods["updateDNSRecordLoadBalancing"]; !ok {
+		return nil, fmt.Errorf("passed action [%s] is not supported", "updateDNSRecordLoadBalancing")
+	}
+
+	if options == nil {
+		return nil, fmt.Errorf("missing load balancing options for DNS record [%d]", recordId)
+	}
+
+	definition := api.methods["updateDNSRecordLoadBalancing"]
+	definition.Action = fmt.Sprintf(definition.Action, domainId, recordId)
+
+	// The API reads the options from the upstreamOptions attribute of a DNS record object
+	// and ignores every other attribute of it.
+	payload := struct {
+		UpstreamOptions *UpstreamOptions `json:"upstreamOptions"`
+	}{UpstreamOptions: options}
+
+	result, err := api.call(ctx, definition, payload)
+	if err != nil {
+		return nil, err
+	}
+
+	res, ok := result.(*DNSRecord)
+	if !ok {
+		return nil, fmt.Errorf("unexpected result type %T", result)
+	}
+	return res, nil
 }

@@ -131,6 +131,51 @@ It is possible to pass a map of parameters (`map[string]string`) to the `ListDNS
 | `activeOnly` | Wen set to `true` only active DNS records are returned | false |
 | `loadbalancer` | When set to true only returns the DNS record that are being load balanced | false |
 
+## List by subdomain
+Returns the DNS records of one subdomain of a domain. The subdomain is identified by its ID, the `ID` of the [VHost](./vhost.md).
+
+### Example
+```go
+records, err := api.ListDNSRecordsForSubdomainContext(ctx, domainId, subDomainId, map[string]string{"recordTypes": "A,AAAA"})
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+The API answers with status `403` when the subdomain does not belong to the domain or when the user may read neither one of its records nor the subdomain itself. A subdomain without readable records returns an empty list otherwise.
+
+The API returns all records of the subdomain in one answer. `page` and `pageSize` have no effect on this list.
+
+It is possible to pass a map of parameters (`map[string]string`) to the `ListDNSRecordsForSubdomainContext` function.
+
+| name | description | default |
+|---|---|---|
+| `recordTypes` | Filters the DNS records by record type. It is possible to specify more than one record type as a comma separated list | null |
+| `activeOnly` | When set to `true` only active DNS records are returned | false |
+
+## List load balancing
+Returns the DNS records of a domain together with their load balancing options (`UpstreamOptions`). Unlike the regular list it also contains the records the user may only read for load balancing.
+
+The list holds the records of all types and every record comes with an options object. Only `A`, `AAAA` and `CNAME` records can have load balancing options: `UpstreamOptions` with the `ID` 0 and without values stand for a record of another type or for a record whose options were never saved.
+
+### Example
+```go
+records, err := api.ListLoadBalancingContext(ctx, domainId, map[string]string{"recordTypes": "A,AAAA,CNAME"})
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+It is possible to pass a map of parameters (`map[string]string`) to the `ListLoadBalancingContext` function.
+
+| name | description | default |
+|---|---|---|
+| `search` | Filters the DNS records with the specified string in the name or in the value field | null |
+| `page` | Specify the page of the result | 1 |
+| `pageSize` | Specify the amount of results in the response | 50 |
+| `recordTypes` | Filters the DNS records by record type. It is possible to specify more than one record type as a comma separated list | null |
+| `activeOnly` | When set to `true` only active DNS records are returned | false |
+
 ## Read
 The read operation returns a single DNS record by his ID and the domainId.
 ### Example
@@ -159,6 +204,51 @@ if err != nil {
 }
 ```
 
+## Update load balancing
+Changes the load balancing options of a DNS record and returns the updated record. Nothing else of the record is changed. The permission to edit the load balancing of the record is enough for it, the permission to edit the record itself is not required.
+
+The API only accepts the request for `A`, `AAAA` and `CNAME` records of a domain that is not locked.
+
+Pass the options the record was read with and change the values on them: the API finds the stored options by `ID` and refuses the update when `Modified` does not match them. All five values are written, so `Weight` (at least 1), `MaxFails` and `FailTimeout` have to be set even when only `Backup` or `Down` change. `FailTimeout` takes a number with an optional unit (`s`, `m`, `h` or `d`), the API returns it in seconds.
+
+A record whose options were never saved is read with options that have the `ID` 0 and no values. Set the values on them before the update: options with the `ID` 0 are sent without an ID and are stored as new options. Never send options without ID for a record that has stored options already.
+
+### Example
+The example reads the record from the load balancing list, which needs no more than the permission to read the load balancing. Reading a single record with `GetDNSRecordContext` requires the permission to read the record itself.
+
+```go
+records, err := api.ListLoadBalancingContext(ctx, domainId, map[string]string{"recordTypes": "A,AAAA,CNAME"})
+if err != nil {
+    log.Fatal(err)
+}
+
+var options *myrasec.UpstreamOptions
+for _, record := range records {
+    if record.ID == recordId {
+        options = record.UpstreamOptions
+    }
+}
+if options == nil {
+    log.Fatalf("DNS record %d not found", recordId)
+}
+
+if options.ID == 0 {
+    // no options saved yet: start with the defaults of the API
+    options.Weight = 1
+    options.MaxFails = 100
+    options.FailTimeout = "1"
+}
+options.Backup = true
+
+record, err := api.UpdateDNSRecordLoadBalancingContext(ctx, options, domainId, recordId)
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+The list is paged: pass `page` and `pageSize` or `search` when the domain has more records than one page holds.
+
+The API refuses the update with status `400` when the options were changed in the meantime, a value is not valid or the options are not allowed for the record, for example `Backup` while the subdomain balances by IP hash or an update that would leave the subdomain without an active record. It answers with status `403` when the record type does not allow load balancing, the domain is locked or the permission is missing.
 
 ## Delete
 To delete a DNS record it is only necessary to send "id" and "modified" as body content to identify the version of the record you are trying to delete.
