@@ -45,6 +45,7 @@ func main() {
 - [Domain](./docs/domain.md)
 - [DNS record](./docs/dns_record.md)
 - [Cache setting](./docs/cache_setting.md)
+- [Custom configuration](./docs/custom_configuration.md)
 - [Subdomain settings](./docs/subdomain_settings.md)
 - [IP filter](./docs/ip_filter.md)
 - [Redirect](./docs/redirect.md)

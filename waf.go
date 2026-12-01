@@ -31,6 +31,12 @@ func getWAFMethods() map[string]APIMethod {
 			Method: http.MethodGet,
 			Result: []WAFRule{},
 		},
+		"listCombinedWAFRules": {
+			Name:   "listCombinedWAFRules",
+			Action: "domain/%d/waf-rules/list",
+			Method: http.MethodGet,
+			Result: []CombinedWAFRule{},
+		},
 		"fetchWAFRule": {
 			Name:   "fetchWAFRule",
 			Action: "domain/waf-rules/%d",
@@ -125,6 +131,42 @@ type WAFRule struct {
 
 	// Conditions defines the logical checks required to trigger the rule.
 	Conditions []*WAFCondition `json:"conditions" jsonschema:"List of logical conditions that must be satisfied for the rule to trigger."`
+}
+
+// Values of CombinedWAFRule.RuleLevel: where a rule of the combined list comes from.
+const (
+	// WAFRuleLevelSubDomain marks a rule of the subdomain itself.
+	WAFRuleLevelSubDomain = 1
+
+	// WAFRuleLevelDomain marks a rule of the domain that applies to all subdomains.
+	WAFRuleLevelDomain = 2
+
+	// WAFRuleLevelSubDomainTag marks a rule of a tag that is assigned to the subdomain.
+	WAFRuleLevelSubDomainTag = 3
+
+	// WAFRuleLevelDomainTag marks a rule of a tag that is assigned to the domain.
+	WAFRuleLevelDomainTag = 4
+
+	// WAFRuleLevelMyraSubDomainTag marks a rule of a tag managed by Myra that is assigned
+	// to the subdomain.
+	WAFRuleLevelMyraSubDomainTag = 5
+
+	// WAFRuleLevelMyraDomainTag marks a rule of a tag managed by Myra that is assigned to
+	// the domain.
+	WAFRuleLevelMyraDomainTag = 6
+)
+
+// CombinedWAFRule is an entry of the combined WAF rule list: a WAF rule together with its
+// origin. See ListCombinedWAFRulesContext.
+type CombinedWAFRule struct {
+	WAFRule
+
+	// RuleLevel tells where the rule comes from, one of the WAFRuleLevel constants.
+	RuleLevel int `json:"ruleLevel,omitempty" jsonschema:"The origin of the rule: 1 subdomain, 2 domain, 3 tag of the subdomain, 4 tag of the domain, 5 Myra tag of the subdomain, 6 Myra tag of the domain. Read-only."`
+
+	// TagID is the ID of the tag the rule belongs to. It is set for the rules of a tag
+	// only, the levels 3 to 6.
+	TagID int `json:"tagId,omitempty" jsonschema:"The ID of the tag the rule belongs to. Only set for rules of a tag. Read-only."`
 }
 
 // WAFAction represents an operation executed when a WAF rule triggers.
@@ -318,6 +360,35 @@ func (api *API) ListWAFRulesContext(ctx context.Context, domainId int, params ma
 // Deprecated: use ListWAFRulesContext.
 func (api *API) ListWAFRules(domainId int, params map[string]string) ([]WAFRule, error) {
 	return api.ListWAFRulesContext(context.Background(), domainId, params)
+}
+
+// ListCombinedWAFRulesContext returns all WAF rules that apply to a subdomain in one list:
+// its own rules, the rules of the domain and the rules of the tags assigned to them. Every
+// entry carries its origin in RuleLevel. The list is ordered by RuleLevel, then by Sort.
+//
+// The optional params are "subDomain" (the name of the subdomain), "page" and "pageSize".
+// Without "subDomain" the list holds the rules that apply to the whole domain only: the
+// levels WAFRuleLevelDomain, WAFRuleLevelDomainTag and WAFRuleLevelMyraDomainTag.
+// The API returns one page per request: the first 50 rules without paging params, all rules
+// with a "pageSize" of "-1".
+func (api *API) ListCombinedWAFRulesContext(ctx context.Context, domainId int, params map[string]string) ([]CombinedWAFRule, error) {
+	if _, ok := api.methods["listCombinedWAFRules"]; !ok {
+		return nil, fmt.Errorf("passed action [%s] is not supported", "listCombinedWAFRules")
+	}
+
+	definition := api.methods["listCombinedWAFRules"]
+	definition.Action = fmt.Sprintf(definition.Action, domainId)
+
+	result, err := api.call(ctx, definition, params)
+	if err != nil {
+		return nil, err
+	}
+
+	res, ok := result.(*[]CombinedWAFRule)
+	if !ok {
+		return nil, fmt.Errorf("unexpected result type %T", result)
+	}
+	return *res, nil
 }
 
 // FetchWAFRuleContext returns a single WAF rule for the given ID

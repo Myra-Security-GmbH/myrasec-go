@@ -146,6 +146,60 @@ if err != nil {
 }
 ```
 
+## List of all rules that apply
+`ListCombinedWAFRulesContext` returns every WAF rule that applies to a subdomain in one list: the rules of the subdomain, the rules of the domain and the rules of the tags that are assigned to them. Each entry is a `WAFRule` with its origin.
+
+```go
+type CombinedWAFRule struct {
+	WAFRule
+	RuleLevel int `json:"ruleLevel,omitempty"`
+	TagID     int `json:"tagId,omitempty"`
+}
+```
+| Field | Type | Description |
+| --- | --- | --- |
+| `WAFRule` | WAFRule | The rule. Its fields are available on the entry itself, for example `rule.Name`. |
+| `RuleLevel` | int | Where the rule comes from, see the table below. Read-only. |
+| `TagID` | int | The ID of the tag the rule belongs to. Set for the rules of a tag only (levels 3 to 6). Read-only. |
+
+| `RuleLevel` | Constant | Origin of the rule |
+| --- | --- | --- |
+| 1 | `WAFRuleLevelSubDomain` | A rule of the subdomain itself. |
+| 2 | `WAFRuleLevelDomain` | A rule of the domain that applies to all subdomains. |
+| 3 | `WAFRuleLevelSubDomainTag` | A rule of a tag that is assigned to the subdomain. |
+| 4 | `WAFRuleLevelDomainTag` | A rule of a tag that is assigned to the domain. |
+| 5 | `WAFRuleLevelMyraSubDomainTag` | A rule of a tag managed by Myra that is assigned to the subdomain. |
+| 6 | `WAFRuleLevelMyraDomainTag` | A rule of a tag managed by Myra that is assigned to the domain. |
+
+The list is ordered by `RuleLevel`, then by `Sort`. The rules of a tag (levels 3 to 6) carry a `TagID` and no `SubDomainName`. They belong to the tag, not to the domain, see [tag WAF rules](./tag_wafrule.md).
+
+### Example
+```go
+rules, err := api.ListCombinedWAFRulesContext(ctx, domainId, map[string]string{
+    "subDomain": "www.example.com",
+    "pageSize":  "-1",
+})
+if err != nil {
+    log.Fatal(err)
+}
+
+for _, rule := range rules {
+    if rule.RuleLevel == myrasec.WAFRuleLevelSubDomain {
+        // a rule of the subdomain itself
+    }
+}
+```
+
+It is possible to pass a map of parameters (`map[string]string`) to the `ListCombinedWAFRulesContext` function.
+
+| name | description | default |
+|---|---|---|
+| `subDomain` | The name of the subdomain, with or without a trailing dot. Without it the list holds the rules that apply to the whole domain only: the levels 2, 4 and 6. The API does not check the name, a subdomain the domain does not have gives the same three levels | null |
+| `page` | Specify the page of the result | 1 |
+| `pageSize` | Specify the amount of results in the response. `-1` returns all rules on one page | 50 |
+
+The function returns one page. Without `pageSize` that is the first 50 rules.
+
 ## Read
 The read operation returns an object of WAFRule for the given ruleId
 

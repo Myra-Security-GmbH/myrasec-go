@@ -3,6 +3,7 @@ package myrasec
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -214,5 +215,199 @@ func TestDecodeErrorPageResponse(t *testing.T) {
 	}
 	if res != nil {
 		t.Errorf("Expected a nil result for an empty data envelope but got [%T]", res)
+	}
+}
+
+// TestListErrorPagesGrouped checks the route, the passed parameters and the decoding of the
+// error pages by subdomain. The API sends the entries of this list without their content.
+func TestListErrorPagesGrouped(t *testing.T) {
+	api, requests := newTestAPI(t, map[string]testResponse{
+		"GET /domain/1/errorpages-grouped": {
+			Status: http.StatusOK,
+			Body: `{"error": false, "violationList": [], "warningList": [], "page": 2, "count": 12, "pageSize": 10, "data": {
+				"shop.example.com": [
+					{"id": 3, "created": "2026-01-10T09:00:00+0100", "modified": "2026-01-10T09:00:00+0100", "errorCode": 500, "content": "", "subDomainName": "shop.example.com"},
+					{"id": 4, "created": "2026-01-10T09:05:00+0100", "modified": "2026-01-10T09:05:00+0100", "errorCode": 9999, "content": "", "subDomainName": "shop.example.com"}
+				],
+				"www.example.com": [
+					{"id": 7, "created": "2026-02-01T12:30:00+0100", "modified": "2026-02-01T12:30:00+0100", "errorCode": 404, "content": "", "subDomainName": "www.example.com"}
+				]
+			}}`,
+		},
+	})
+
+	params := map[string]string{"search": "example", "sort": "subDomainName:asc", "page": "2", "pageSize": "10"}
+
+	pages, err := api.ListErrorPagesGroupedContext(context.Background(), 1, params)
+	if err != nil {
+		t.Fatalf("Expected no error, got %v", err)
+	}
+
+	request := requests.last(t)
+	for name, value := range params {
+		if request.Query.Get(name) != value {
+			t.Errorf("Expected the parameter %s with the value %q, got %q", name, value, request.Query.Get(name))
+		}
+	}
+
+	if len(pages) != 2 {
+		t.Fatalf("Expected the error pages of 2 subdomains, got %d: %+v", len(pages), pages)
+	}
+
+	shop := pages["shop.example.com"]
+	if len(shop) != 2 || shop[0].ID != 3 || shop[0].ErrorCode != 500 || shop[1].ID != 4 || shop[1].ErrorCode != 9999 {
+		t.Errorf("Unexpected error pages of shop.example.com: %+v", shop)
+	}
+
+	www := pages["www.example.com"]
+	if len(www) != 1 || www[0].ID != 7 || www[0].ErrorCode != 404 || www[0].SubDomainName != "www.example.com" {
+		t.Fatalf("Unexpected error pages of www.example.com: %+v", www)
+	}
+	if www[0].Content != "" || www[0].Created == nil || www[0].Modified == nil {
+		t.Errorf("Expected an error page with timestamps and without content, got %+v", www[0])
+	}
+}
+
+// TestListErrorPagesGroupedEmpty covers a domain without error pages: the API then sends an
+// empty list where it sends an object otherwise.
+func TestListErrorPagesGroupedEmpty(t *testing.T) {
+	for name, data := range map[string]string{"empty list": `[]`, "empty object": `{}`, "null": `null`} {
+		t.Run(name, func(t *testing.T) {
+			api, _ := newTestAPI(t, map[string]testResponse{
+				"GET /domain/1/errorpages-grouped": {
+					Status: http.StatusOK,
+					Body:   `{"error": false, "violationList": [], "warningList": [], "page": 1, "count": 0, "pageSize": 50, "data": ` + data + `}`,
+				},
+			})
+
+			pages, err := api.ListErrorPagesGroupedContext(context.Background(), 1, nil)
+			if err != nil {
+				t.Fatalf("Expected no error, got %v", err)
+			}
+			if pages == nil || len(pages) != 0 {
+				t.Errorf("Expected an empty map, got %#v", pages)
+			}
+		})
+	}
+}
+
+// TestListErrorPagesGroupedRejectsUngroupedList makes sure that a filled list is reported
+// instead of being dropped: only an empty one stands for "no error pages".
+func TestListErrorPagesGroupedRejectsUngroupedList(t *testing.T) {
+	api, _ := newTestAPI(t, map[string]testResponse{
+		"GET /domain/1/errorpages-grouped": {
+			Status: http.StatusOK,
+			Body:   `{"error": false, "violationList": [], "warningList": [], "data": [{"id": 3, "errorCode": 500, "subDomainName": "shop.example.com"}]}`,
+		},
+	})
+
+	pages, err := api.ListErrorPagesGroupedContext(context.Background(), 1, nil)
+	if err == nil {
+		t.Fatalf("Expected an error, got %+v", pages)
+	}
+	if pages != nil {
+		t.Errorf("Expected no error pages, got %+v", pages)
+	}
+}
+
+// TestListErrorPagesGroupedErrors covers the two ways the API reports a failure: a status
+// outside of the accepted ones and an answer that is flagged as error.
+func TestListErrorPagesGroupedErrors(t *testing.T) {
+	t.Run("denied", func(t *testing.T) {
+		api, _ := newTestAPI(t, map[string]testResponse{
+			"GET /domain/1/errorpages-grouped": {Status: http.StatusForbidden, Body: ""},
+		})
+
+		pages, err := api.ListErrorPagesGroupedContext(context.Background(), 1, nil)
+
+		var apiErr *APIError
+		if !errors.As(err, &apiErr) {
+			t.Fatalf("Expected an *APIError, got %T: %v", err, err)
+		}
+		if apiErr.StatusCode != http.StatusForbidden {
+			t.Errorf("Expected status %d, got %d", http.StatusForbidden, apiErr.StatusCode)
+		}
+		if pages != nil {
+			t.Errorf("Expected no error pages, got %+v", pages)
+		}
+	})
+
+	t.Run("flagged as error", func(t *testing.T) {
+		api, _ := newTestAPI(t, map[string]testResponse{
+			"GET /domain/1/errorpages-grouped": {
+				Status: http.StatusOK,
+				Body:   `{"error": true, "violationList": [{"propertyPath": "sort", "message": "The value is not valid."}], "warningList": [], "data": []}`,
+			},
+		})
+
+		pages, err := api.ListErrorPagesGroupedContext(context.Background(), 1, nil)
+
+		var apiErr *APIError
+		if !errors.As(err, &apiErr) {
+			t.Fatalf("Expected an *APIError, got %T: %v", err, err)
+		}
+		if len(apiErr.Violations) != 1 || apiErr.Violations[0].Path != "sort" || apiErr.Violations[0].Message != "The value is not valid." {
+			t.Errorf("Expected the violation of the answer, got %v", apiErr)
+		}
+		if pages != nil {
+			t.Errorf("Expected no error pages, got %+v", pages)
+		}
+	})
+}
+
+// TestListErrorPagesGroupedMalformed covers answers the decoder cannot read: they are
+// reported as an error instead of an empty result.
+func TestListErrorPagesGroupedMalformed(t *testing.T) {
+	for name, body := range map[string]string{
+		"no JSON":              `<html>Bad Gateway</html>`,
+		"cut answer":           `{"error": false, "data": {"www.example.com": [{"id": 3`,
+		"object of no lists":   `{"error": false, "violationList": [], "warningList": [], "data": {"www.example.com": "none"}}`,
+		"neither list nor map": `{"error": false, "violationList": [], "warningList": [], "data": "none"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			api, _ := newTestAPI(t, map[string]testResponse{
+				"GET /domain/1/errorpages-grouped": {Status: http.StatusOK, Body: body},
+			})
+
+			pages, err := api.ListErrorPagesGroupedContext(context.Background(), 1, nil)
+			if err == nil {
+				t.Fatalf("Expected an error, got %+v", pages)
+			}
+			if pages != nil {
+				t.Errorf("Expected no error pages, got %+v", pages)
+			}
+		})
+	}
+}
+
+// TestListErrorPagesGroupedCached makes sure that a caller cannot change what the cache
+// holds: every call returns a map of its own.
+func TestListErrorPagesGroupedCached(t *testing.T) {
+	api, requests := newTestAPI(t, map[string]testResponse{
+		"GET /domain/1/errorpages-grouped": {
+			Status: http.StatusOK,
+			Body:   `{"error": false, "violationList": [], "warningList": [], "page": 1, "count": 1, "pageSize": 50, "data": {"www.example.com": [{"id": 3, "errorCode": 500, "subDomainName": "www.example.com"}]}}`,
+		},
+	})
+	api.EnableCaching()
+
+	first, err := api.ListErrorPagesGroupedContext(context.Background(), 1, nil)
+	if err != nil {
+		t.Fatalf("Expected no error, got %v", err)
+	}
+
+	delete(first, "www.example.com")
+	first["shop.example.com"] = []ErrorPage{{ID: 9}}
+
+	second, err := api.ListErrorPagesGroupedContext(context.Background(), 1, nil)
+	if err != nil {
+		t.Fatalf("Expected no error, got %v", err)
+	}
+
+	if len(requests.all()) != 1 {
+		t.Fatalf("Expected the second call to be answered from the cache, got %d requests", len(requests.all()))
+	}
+	if len(second) != 1 || len(second["www.example.com"]) != 1 || second["www.example.com"][0].ID != 3 {
+		t.Errorf("Expected the answer of the API, got %+v", second)
 	}
 }
