@@ -13,8 +13,6 @@ import (
 // matching feature is enabled: they are decoded when present and stay unset when the API
 // leaves them out.
 func TestListSettingsOptionalFeatures(t *testing.T) {
-	psk := "!my-placeholder-123!"
-
 	tests := []struct {
 		name string
 		body string
@@ -25,16 +23,12 @@ func TestListSettingsOptionalFeatures(t *testing.T) {
 			body: `{
 				"authorization_caching": true,
 				"cache_enabled": true,
-				"csp_nonce": true,
-				"csp_nonce_psk": "!my-placeholder-123!",
 				"ignore_jsessionid_cookie": false,
 				"keep_image_metadata": ["exif", "icc"]
 			}`,
 			want: Settings{
 				AuthorizationCaching:   BoolPtr(true),
 				CacheEnabled:           BoolPtr(true),
-				CSPNonce:               BoolPtr(true),
-				CSPNoncePSK:            &psk,
 				IgnoreJSessionIDCookie: BoolPtr(false),
 				KeepImageMetadata:      []string{"exif", "icc"},
 			},
@@ -44,15 +38,12 @@ func TestListSettingsOptionalFeatures(t *testing.T) {
 			body: `{
 				"authorization_caching": false,
 				"cache_enabled": true,
-				"csp_nonce": false,
-				"csp_nonce_psk": null,
 				"ignore_jsessionid_cookie": false,
 				"keep_image_metadata": []
 			}`,
 			want: Settings{
 				AuthorizationCaching:   BoolPtr(false),
 				CacheEnabled:           BoolPtr(true),
-				CSPNonce:               BoolPtr(false),
 				IgnoreJSessionIDCookie: BoolPtr(false),
 				KeepImageMetadata:      []string{},
 			},
@@ -112,9 +103,6 @@ func TestUpdateSettingsOptionalFeatures(t *testing.T) {
 		},
 	}
 
-	psk := "!my-placeholder-123!"
-	empty := ""
-
 	tests := []struct {
 		name     string
 		settings *Settings
@@ -124,26 +112,18 @@ func TestUpdateSettingsOptionalFeatures(t *testing.T) {
 			name: "all set",
 			settings: &Settings{
 				AuthorizationCaching:   BoolPtr(true),
-				CSPNonce:               BoolPtr(true),
-				CSPNoncePSK:            &psk,
 				IgnoreJSessionIDCookie: BoolPtr(true),
 				KeepImageMetadata:      []string{"exif", "xmp"},
 			},
-			sent: `{"authorization_caching":true,"csp_nonce":true,"csp_nonce_psk":"!my-placeholder-123!","ignore_jsessionid_cookie":true,"keep_image_metadata":["exif","xmp"]}`,
+			sent: `{"authorization_caching":true,"ignore_jsessionid_cookie":true,"keep_image_metadata":["exif","xmp"]}`,
 		},
 		{
 			name: "switched off",
 			settings: &Settings{
 				AuthorizationCaching:   BoolPtr(false),
-				CSPNonce:               BoolPtr(false),
 				IgnoreJSessionIDCookie: BoolPtr(false),
 			},
-			sent: `{"authorization_caching":false,"csp_nonce":false,"ignore_jsessionid_cookie":false}`,
-		},
-		{
-			name:     "placeholder removed",
-			settings: &Settings{CSPNoncePSK: &empty},
-			sent:     `{"csp_nonce_psk":""}`,
+			sent: `{"authorization_caching":false,"ignore_jsessionid_cookie":false}`,
 		},
 		{
 			// The typed update cannot send an empty list, it leaves the attribute out.
@@ -207,8 +187,8 @@ func TestUpdateSettingsPartialOptionalFeatures(t *testing.T) {
 		},
 		{
 			name:     "settings removed",
-			settings: map[string]any{"csp_nonce_psk": nil},
-			sent:     `{"csp_nonce_psk":null}`,
+			settings: map[string]any{"authorization_caching": nil},
+			sent:     `{"authorization_caching":null}`,
 			body:     `{"error":false,"violationList":[],"warningList":[],"data":[[]]}`,
 			want:     map[string]any{},
 		},

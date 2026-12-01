@@ -133,25 +133,6 @@ type Settings struct {
 	// Only used when BalancingMethod is set to 'cookie_based' (custom).
 	CookieName string `json:"cookie_name,omitempty" jsonschema:"The specific cookie name to use for session stickiness. Only relevant if balancing_method is set to 'cookie_based'."`
 
-	// CSPNonce enables the replacement of the CSP nonce placeholder (CSPNoncePSK).
-	// The placeholder in the Content-Security-Policy header and in the response body is replaced
-	// with a new random nonce on every delivery, so pages with a strict policy stay cacheable.
-	// Enabling it requires an effective CSPNoncePSK.
-	// Only available when the API has the feature enabled: otherwise the API leaves it out of
-	// the answer and refuses a write as an unknown attribute.
-	CSPNonce *bool `json:"csp_nonce,omitempty" jsonschema:"Security toggle: If true, the CSP nonce placeholder (csp_nonce_psk) in the Content-Security-Policy header and in the response body is replaced with a new random nonce on every delivery. Requires an effective csp_nonce_psk. Only available when the API has the feature enabled."`
-
-	// CSPNoncePSK is the placeholder the origin sends instead of a nonce, in the CSP header
-	// and in the nonce attributes of inline scripts and styles. It starts and ends with "!" and
-	// has 8 to 126 lowercase letters, digits, "-", "_" or "," in between, for example
-	// "!my-placeholder-123!". Treat it like a password: reads return it in clear text.
-	// A pointer to an empty string removes the value on this level, nil leaves it untouched.
-	// The API refuses the removal while CSPNonce is enabled for a subdomain that would be left
-	// without an effective placeholder.
-	// Only available when the API has the feature enabled: otherwise the API leaves it out of
-	// the answer and refuses a write as an unknown attribute.
-	CSPNoncePSK *string `json:"csp_nonce_psk,omitempty" jsonschema:"The CSP nonce placeholder the origin sends instead of a nonce. Starts and ends with '!' and has 8 to 126 lowercase letters, digits, '-', '_' or ',' in between (e.g., '!my-placeholder-123!'). Treat it like a password. An empty string removes the value on this level, which the API refuses while csp_nonce is enabled for a subdomain that would be left without an effective placeholder. Only available when the API has the feature enabled."`
-
 	// DiffieHellmanExchange defines the bit size of DH parameters.
 	// Note: Java 6/7 clients do not support >1024 bits.
 	DiffieHellmanExchange int `json:"diffie_hellman_exchange,omitempty" jsonschema:"The size of Diffie-Hellman parameters in bits. Standard is 2048. Use 1024 only if legacy Java 6/7 support is required."`

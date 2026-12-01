@@ -22,8 +22,6 @@ type Settings struct {
 	CDN                         bool     `json:"cdn,omitempty"`
 	ClientMaxBodySize           int      `json:"client_max_body_size,omitempty"`
 	CookieName                  string   `json:"cookie_name,omitempty"`
-	CSPNonce                    *bool    `json:"csp_nonce,omitempty"`
-	CSPNoncePSK                 *string  `json:"csp_nonce_psk,omitempty"`
 	DiffieHellmanExchange       int      `json:"diffie_hellman_exchange,omitempty"`
 	DisableForwardFor           *bool    `json:"disable_forwarded_for,omitempty"`
 	EnableOriginSNI             *bool    `json:"enable_origin_sni,omitempty"`
@@ -98,8 +96,6 @@ type Settings struct {
 | CDN | bool | ~~Should this subdomain be used as Content Delivery Node (CDN). After enabling the CDN you will be able to create buckets and upload files using the Myra upload API.~~ **NOTE:** This setting is deprecated and has no effect anymore. |
 | ClientMaxBodySize | int | Sets the maximum allowed size of the client request body, specified in the “Content-Length” request header field. |
 | CookieName | string | Specifies the cookie name when balancing_method is cookie_based. |
-| CSPNonce | *bool | Enables or disables the replacement of the CSP nonce placeholder (`CSPNoncePSK`). The placeholder in the `Content-Security-Policy` header and in the response body is replaced with a new random nonce on every delivery, so pages with a strict Content Security Policy stay cacheable. Enabling it requires an effective `CSPNoncePSK`. See [Settings of optional features](#settings-of-optional-features). |
-| CSPNoncePSK | *string | The placeholder the origin sends instead of a nonce, in the CSP header (`script-src 'nonce-<placeholder>'`) and in the `nonce` attributes of inline scripts and styles. It starts and ends with `!` and has 8 to 126 lowercase letters, digits, `-`, `_` or `,` in between, for example `!my-placeholder-123!`. Treat it like a password: whoever knows it can give injected markup a valid nonce. The API returns it in clear text. A pointer to an empty string removes the value on this level. The API refuses the removal while `CSPNonce` is enabled for a subdomain that would be left without an effective placeholder. See [Settings of optional features](#settings-of-optional-features). |
 | DiffieHellmanExchange | int | Defines the size of the Diffie-Hellman key exchange parameters in bits. Please, note that Java 6 and 7 do not support Diffie-Hellman parameters larger than 1024 bits. If your server expects to receive connections from java 6 clients and wants to enable PFS, it must provide a DHE parameter of 1024 bits. |
 | DisableForwardFor | *bool | Disable the forwarded for replacement. |
 | EnableOriginSNI | *bool | Enable or disable origin SNI. |
@@ -152,7 +148,7 @@ type Settings struct {
 
 
 ## Settings of optional features
-`AuthorizationCaching`, `CSPNonce`, `CSPNoncePSK`, `IgnoreJSessionIDCookie` and `KeepImageMetadata` belong to features that are not enabled on every API installation.
+`AuthorizationCaching`, `IgnoreJSessionIDCookie` and `KeepImageMetadata` belong to features that are not enabled on every API installation.
 
 - While a feature is not enabled, the API leaves its settings out of every answer. The fields then stay `nil` (or empty for `KeepImageMetadata`).
 - A request that writes such a setting is refused as a whole with the violation `Unknown attribute` for the setting: the other settings of the same request are not saved either. The update returns it as an `*APIError`.
