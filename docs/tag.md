@@ -10,6 +10,7 @@ type Tag struct {
     Assignments  []TagAssignment `json:"assignments"`
     Sort         int              `json:"sort,omitempty"`
     Global       bool             `json:"global,omitempty"`
+    Comment      string           `json:"comment,omitempty"`
 }
 ```
 | Field | Type | Description|
@@ -18,10 +19,11 @@ type Tag struct {
 | `Created` | *types.DateTime | Created is a date type attribute with an `ISO 8601` format. Created will be created by the server after creating a new Tag object. This value is informational so it is not necessary to add this attribute to any API call. |
 | `Modified` | *types.DateTime | Identifies the version of the object. To ensure that you are updating the most recent version and not overwriting other changes, you always have to add modified for updates and deletes. This value is always a date type with an `ISO 8601` format. |
 | `Name` | string | Identifies the tag by its name. |
-| `Type` | string | Defines the type of the tag and must be one of `CONFIG`, `WAF`, `CACHE`, `RATE_LIMIT`, `INFORMATION`. |
+| `Type` | string | Defines the type of the tag and must be one of `CONFIG`, `WAF`, `CACHE`, `INFORMATION`. |
 | `Assignments` | []TagAssignment | List of domains/subdomains assigned to this tag. |
 | `Sort` | int | Defines the order in which `WAF` tags are processed. |
 | `Global` | bool | Identify "global" tags. **Note:** It is not possible to edit a global tags. It is only possible to assign (sub)domains to a global tag. |
+| `Comment` | string | A free text note on the tag. The API writes it on create and on every update: an update without it removes the stored comment. Read the tag, change it and send it back to keep it. |
 
 ```go
 type TagAssignment struct {

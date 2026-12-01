@@ -45,6 +45,12 @@ func getDomainMethods() map[string]APIMethod {
 	}
 }
 
+// Values of Domain.Environment.
+const (
+	DomainEnvironmentLive = "live"
+	DomainEnvironmentTest = "test"
+)
+
 // Domain represents a website or zone managed by the Myra platform.
 // It acts as the root object for all configuration settings, DNS records,
 // and cache rules associated with a specific FQDN.
@@ -80,6 +86,34 @@ type Domain struct {
 
 	// PausedUntil specifies the scheduled date for automatic reactivation of protection.
 	PausedUntil *types.DateTime `json:"pausedUntil,omitempty" jsonschema:"The timestamp (ISO 8601) when protection will be automatically reactivated. Only relevant if 'paused' is true."`
+
+	// Environment is the environment of the domain: "live" or "test", see the
+	// DomainEnvironment constants. The API reads it on update only, a new domain is created
+	// as "live". An update without it sets the domain to "live": read the domain, change it
+	// and send it back to keep the stored value.
+	Environment string `json:"environment,omitempty" jsonschema:"The environment of the domain. Possible values: 'live', 'test'. Read on update only: an update without it sets the domain to 'live'."`
+
+	// Template is a text the API stores with the domain. It is written on create and on
+	// every update: an update without it removes the stored value.
+	Template string `json:"template,omitempty" jsonschema:"A text the API stores with the domain. Written on create and on every update: an update without it removes the stored value."`
+
+	// Locked reports whether the domain is locked. The API refuses changes to a locked domain
+	// and to most of the objects that belong to it, like DNS records, settings, WAF rules,
+	// maintenances and tag assignments. Read-only.
+	Locked bool `json:"locked,omitempty" jsonschema:"True when the domain is locked: the API refuses changes to it and to most of the objects that belong to it. Read-only."`
+
+	// Maintenance reports whether at least one maintenance of the domain is marked as active
+	// (Maintenance.Active). The API reports it for a domain with an active DNS record only.
+	// Read-only.
+	Maintenance bool `json:"maintenance,omitempty" jsonschema:"True when at least one maintenance of the domain is marked as active and the domain has an active DNS record. Read-only."`
+
+	// OrganizationID is the ID of the organization the domain belongs to. Read-only.
+	OrganizationID int `json:"organizationId,omitempty" jsonschema:"The ID of the organization the domain belongs to. Read-only."`
+
+	// TagID is the ID of a tag that is assigned to the domain as a whole. Only the list
+	// fills it and only when the "tagType" parameter names a tag type: it is a tag of that
+	// type then, one of them when the domain has several. Read-only.
+	TagID int `json:"tagId,omitempty" jsonschema:"The ID of a tag that is assigned to the domain as a whole. Filled by the list only, for the tag type passed as 'tagType'. Read-only."`
 
 	// Reversed indicates if the domain is reversed.
 	Reversed bool `json:"reversed" jsonschema:"Indicates whether the domain is reversed (boolean flag)."`
@@ -128,6 +162,11 @@ func (api *API) GetDomain(id int) (*Domain, error) {
 }
 
 // ListDomainsContext returns a slice containing all visible domains
+//
+// The optional params include "search", "page", "pageSize" and "tagType". A tag type
+// ("CONFIG", "WAF", "CACHE" or "INFORMATION", in upper or lower case) as "tagType" fills
+// Domain.TagID of every domain that has a tag of this type assigned as a whole. It does not
+// filter the list.
 func (api *API) ListDomainsContext(ctx context.Context, params map[string]string) ([]Domain, error) {
 	if _, ok := api.methods["listDomains"]; !ok {
 		return nil, fmt.Errorf("passed action [%s] is not supported", "listDomains")
