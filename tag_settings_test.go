@@ -18,6 +18,8 @@ func TestListTagSettings(t *testing.T) {
 					"cache_enabled": true,
 					"cache_revalidate": false,
 					"cdn": true,
+					"csp_nonce": false,
+					"csp_nonce_psk": "!mein-platzhalter-123!",
 					"disable_forwarded_for": true,
 					"enable_origin_sni": false,
 					"enforce_cache_ttl": true,
@@ -33,6 +35,7 @@ func TestListTagSettings(t *testing.T) {
 					"request_limit_report": false,
 					"rewrite": false,
 					"spdy": true,
+					"waf_after_whitelist_match": true,
 					"waf_enable": true
 				}
 			}`,
@@ -74,6 +77,14 @@ func TestListTagSettings(t *testing.T) {
 
 	if settings.CacheRevalidate == nil || *settings.CacheRevalidate != false {
 		t.Errorf("Expected to get Setting with CacheRevalidate [%t] but got [%s]", false, boolPtrStr(settings.CacheRevalidate))
+	}
+
+	if settings.CSPNonce == nil || *settings.CSPNonce != false {
+		t.Errorf("Expected to get Setting with CSPNonce [%t] but got [%s]", false, boolPtrStr(settings.CSPNonce))
+	}
+
+	if settings.CSPNoncePSK == nil || *settings.CSPNoncePSK != "!mein-platzhalter-123!" {
+		t.Errorf("Expected to get Setting with CSPNoncePSK [%s] but got %s", "!mein-platzhalter-123!", stringPtrStr(settings.CSPNoncePSK))
 	}
 
 	if settings.DisableForwardFor == nil || *settings.DisableForwardFor != true {
@@ -134,6 +145,10 @@ func TestListTagSettings(t *testing.T) {
 
 	if settings.Spdy == nil || *settings.Spdy != true {
 		t.Errorf("Expected to get Setting with Spdy [%t] but got [%s]", true, boolPtrStr(settings.Spdy))
+	}
+
+	if settings.WAFAfterWhitelistMatch == nil || *settings.WAFAfterWhitelistMatch != true {
+		t.Errorf("Expected to get Setting with WAFAfterWhitelistMatch [%t] but got [%s]", true, boolPtrStr(settings.WAFAfterWhitelistMatch))
 	}
 
 	if settings.WAFEnable == nil || *settings.WAFEnable != true {

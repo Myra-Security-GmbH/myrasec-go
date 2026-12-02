@@ -11,6 +11,65 @@ if err != nil {
 }
 ```
 
+## Matching types
+`ListWAFConditionMatchingTypesContext` returns the matching types a condition accepts. The outer key of the result is the name of a condition, the inner map holds each matching type with its display label. A condition without an entry of its own uses the types under `WAFConditionMatchingTypesDefault` (`default`).
+
+The condition `http_status` is the exception. It has no entry of its own, but the API only accepts the regular expression types for it: `REGEX`, `IREGEX`, `NOT REGEX` and `NOT IREGEX`. It refuses the other types listed under `default`.
+
+### Example
+```go
+matchingTypes, err := api.ListWAFConditionMatchingTypesContext(ctx)
+if err != nil {
+    log.Fatal(err)
+}
+
+// Not for the condition "http_status", see above.
+types, ok := matchingTypes[condition.Name]
+if !ok {
+    types = matchingTypes[myrasec.WAFConditionMatchingTypesDefault]
+}
+```
+
+| Key | Matching types |
+|---|---|
+| `default` | `REGEX`, `IREGEX`, `NOT REGEX`, `NOT IREGEX`, `EXACT`, `PREFIX`, `SUFFIX`, `NOT EXACT`, `NOT PREFIX`, `NOT SUFFIX` (for `http_status` only the first four) |
+| `score` | `GREATER_THAN`, `LESS_THAN`, `EQUALS` |
+| `country` | `EQUALS`, `NOT_EQUALS` |
+| `continent` | `EQUALS`, `NOT_EQUALS` |
+
+The table lists the values at the time of writing. The result of the function is the reference. A Go map has no order, so sort the types before showing them.
+
+## Countries
+`ListWAFCountriesContext` returns the countries the conditions `country` and `continent` can match. The API returns all of them in one answer, without paging.
+
+```go
+type WAFCountry struct {
+    ID            int    `json:"id"`
+    CountryCode   string `json:"countryCode"`
+    Country       string `json:"country"`
+    ContinentCode string `json:"continentCode"`
+    Continent     string `json:"continent"`
+}
+```
+
+| Field | Type | Description|
+|---|---|---|
+| `ID` | int | The unique identifier of the country. |
+| `CountryCode` | string | The two-letter code of the country, for example `DE`. |
+| `Country` | string | The display name of the country. |
+| `ContinentCode` | string | The two-letter code of the continent the country belongs to, for example `EU`. |
+| `Continent` | string | The display name of the continent. |
+
+The condition `country` takes a comma separated list of `CountryCode` values as value, the condition `continent` a comma separated list of `ContinentCode` values.
+
+### Example
+```go
+countries, err := api.ListWAFCountriesContext(ctx)
+if err != nil {
+    log.Fatal(err)
+}
+```
+
 ## Condition types
 | Condition display name | Name | Description | Phase (Request/in or Response/out) | Key-Value pair |
 | - | - | - | - | - |

@@ -69,6 +69,13 @@ type Settings struct {
 	// AntibotProofOfWorkThreshold sets the trigger frequency for the general PoW puzzle.
 	AntibotProofOfWorkThreshold int `json:"antibot_proof_of_work_threshold,omitempty" jsonschema:"Determines the puzzle frequency for general bot detection. Higher values decrease the likelihood/frequency of the challenge."`
 
+	// AuthorizationCaching enables caching of responses to requests with an Authorization header.
+	// The header is not part of the cache key, so a cached response can be served to clients
+	// with different or no credentials. Enable it only if the response is the same for all users.
+	// Only available when the API has the feature enabled: otherwise the API leaves it out of
+	// the answer and refuses a write as an unknown attribute.
+	AuthorizationCaching *bool `json:"authorization_caching,omitempty" jsonschema:"Performance toggle: If true, responses to requests with an Authorization header are cached. The header is not part of the cache key, so enable it only if the response is the same for all users. Only available when the API has the feature enabled."`
+
 	// BalancingMethod defines the strategy for distributing requests to upstream servers.
 	// Valid values: 'round-robin', 'ip_hash', 'least_conn'.
 	BalancingMethod string `json:"balancing_method,omitempty" jsonschema:"The load balancing strategy. Valid values: 'round-robin' (default), 'ip_hash' (sticky IP), 'least_conn' (lowest active connections)."`
@@ -126,6 +133,15 @@ type Settings struct {
 	// Only used when BalancingMethod is set to 'cookie_based' (custom).
 	CookieName string `json:"cookie_name,omitempty" jsonschema:"The specific cookie name to use for session stickiness. Only relevant if balancing_method is set to 'cookie_based'."`
 
+	// CSPNonce toggles the replacement of the CSP nonce PSK with a new random nonce on every delivery.
+	// Only text responses whose Content-Security-Policy header contains the PSK are changed.
+	// It is not supported together with Caching 3.x (Brotli).
+	CSPNonce *bool `json:"csp_nonce,omitempty" jsonschema:"Security toggle: If true, the CDN replaces the placeholder (csp_nonce_psk) in the Content-Security-Policy header and in the response body with a new random nonce on every delivery. Only text responses over HTTPS whose Content-Security-Policy header contains the placeholder are changed; every other response is delivered unchanged, placeholder included. Requires an effective csp_nonce_psk. Not supported together with Caching 3.x (Brotli): the API refuses a subdomain that would combine both."`
+
+	// CSPNoncePSK is the placeholder the origin sends instead of a real nonce.
+	// It is sensitive: whoever knows it can make the edge insert a valid nonce.
+	CSPNoncePSK *string `json:"csp_nonce_psk,omitempty" jsonschema:"The placeholder the origin uses instead of a nonce. When csp_nonce is on, the CDN replaces it in the Content-Security-Policy header and in the body of text responses over HTTPS whose Content-Security-Policy header contains it; every other header and response keeps it unchanged. Format: '!' + 8 to 126 characters of a-z, 0-9, '_', ',' or '-' + '!'. Sensitive: never log it. An empty string removes it from this level."`
+
 	// DiffieHellmanExchange defines the bit size of DH parameters.
 	// Note: Java 6/7 clients do not support >1024 bits.
 	DiffieHellmanExchange int `json:"diffie_hellman_exchange,omitempty" jsonschema:"The size of Diffie-Hellman parameters in bits. Standard is 2048. Use 1024 only if legacy Java 6/7 support is required."`
@@ -158,6 +174,13 @@ type Settings struct {
 	// HTTPOriginPort sets the port for plain HTTP upstream connections.
 	HTTPOriginPort int `json:"http_origin_port,omitempty" jsonschema:"The TCP port used to connect to the origin server via plain HTTP (usually 80)."`
 
+	// IgnoreJSessionIDCookie makes the cache ignore the JSESSIONID cookie.
+	// Responses with a JSESSIONID cookie are normally not cached. If enabled, the cookie is
+	// ignored and the Cache-Control headers of the origin are kept.
+	// Only available when the API has the feature enabled: otherwise the API leaves it out of
+	// the answer and refuses a write as an unknown attribute.
+	IgnoreJSessionIDCookie *bool `json:"ignore_jsessionid_cookie,omitempty" jsonschema:"Performance toggle: If true, the JSESSIONID cookie is ignored for caching and the Cache-Control headers of the origin are kept. By default responses with a JSESSIONID cookie are not cached. Only available when the API has the feature enabled."`
+
 	// IgnoreNoCache forces caching even if the origin sends 'no-cache' headers.
 	IgnoreNoCache *bool `json:"ignore_nocache,omitempty" jsonschema:"If true, the system ignores 'Cache-Control: private/no-store/no-cache' headers from the origin and caches content anyway."`
 
@@ -170,6 +193,14 @@ type Settings struct {
 
 	// IPv6Active enables IPv6 connectivity for the domain.
 	IPv6Active *bool `json:"ipv6_active,omitempty" jsonschema:"Enables IPv6 access for clients. IPv6 traffic is translated to IPv4 if the origin is IPv4-only."`
+
+	// KeepImageMetadata lists the image metadata types that image optimization keeps.
+	// Valid values: 'exif', 'icc', 'xmp'. Metadata that is not listed is removed.
+	// An empty list keeps no metadata, even when a parent level keeps some. The typed update
+	// cannot send an empty list (it is omitted), use UpdateSettingsPartialContext for that.
+	// Only available when the API has the feature enabled: otherwise the API leaves it out of
+	// the answer and refuses a write as an unknown attribute.
+	KeepImageMetadata []string `json:"keep_image_metadata,omitempty" jsonschema:"List of image metadata types that image optimization keeps in optimized images. Valid values: 'exif' (camera and capture data), 'icc' (color profile), 'xmp' (descriptive and rights data). Metadata that is not listed is removed. Only available when the API has the feature enabled."`
 
 	// LimitAllowedHTTPMethod restricts the HTTP methods accepted by the edge.
 	// E.g., ["GET", "POST"].
@@ -276,6 +307,9 @@ type Settings struct {
 	// SSLOriginPort sets the port for SSL upstream connections.
 	SSLOriginPort int `json:"ssl_origin_port,omitempty" jsonschema:"The TCP port used to connect to the origin server via HTTPS (usually 443)."`
 
+	// WAFAfterWhitelistMatch runs the WAF on requests that matched a whitelist rule.
+	WAFAfterWhitelistMatch *bool `json:"waf_after_whitelist_match,omitempty" jsonschema:"Security toggle: If true, HTTPS requests that match a whitelist rule are still inspected by the WAF. By default such requests skip the WAF."`
+
 	// WAFEnable toggles the Web Application Firewall.
 	WAFEnable *bool `json:"waf_enable,omitempty" jsonschema:"Master switch: Enables or disables the Web Application Firewall (WAF) for this domain."`
 
@@ -348,6 +382,10 @@ func (api *API) UpdateSettingsContext(ctx context.Context, settings *Settings, d
 		return nil, fmt.Errorf("passed action [%s] is not supported", "updateSettings")
 	}
 
+	if err := settings.validateCSPNoncePSK(); err != nil {
+		return nil, err
+	}
+
 	definition := api.methods["updateSettings"]
 	definition.Action = fmt.Sprintf(definition.Action, domainId, subDomainName)
 
@@ -375,10 +413,15 @@ func (api *API) UpdateSettingsPartialContext(ctx context.Context, settings map[s
 		return nil, fmt.Errorf("passed action [%s] is not supported", "updateSettingsPartial")
 	}
 
+	body, err := encodePartialSettings(settings)
+	if err != nil {
+		return nil, err
+	}
+
 	definition := api.methods["updateSettingsPartial"]
 	definition.Action = fmt.Sprintf(definition.Action, domainId, subDomainName)
 
-	result, err := api.call(ctx, definition, settings)
+	result, err := api.call(ctx, definition, body)
 	if err != nil {
 		return nil, err
 	}

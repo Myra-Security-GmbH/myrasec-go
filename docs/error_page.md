@@ -67,6 +67,33 @@ if err != nil {
 }
 ```
 
+## List grouped by subdomain
+`ListErrorPagesGroupedContext` returns the error pages of a domain as a map. The keys are the names of the subdomains without a trailing dot, the values are the error pages of that subdomain.
+
+```go
+grouped, err := api.ListErrorPagesGroupedContext(ctx, domainId, map[string]string{"sort": "subDomainName:asc"})
+if err != nil {
+    log.Fatal(err)
+}
+
+for subDomainName, errorPages := range grouped {
+    for _, errorPage := range errorPages {
+        log.Printf("%s: %d", subDomainName, errorPage.ErrorCode)
+    }
+}
+```
+
+The entries of this list carry no `Content` and there is no parameter to include it. `GetErrorPageContext` returns it for a single error page, `ListErrorPagesContext` with `includeContent` for all error pages of the domain.
+
+| name | description | default |
+|---|---|---|
+| `search` | Filter by the specified search query, matched against the name of the subdomain | null |
+| `sort` | `subDomainName:asc` or `subDomainName:desc`. It is the only attribute the list can be ordered by | null |
+| `page` | Specify the page of the result | 1 |
+| `pageSize` | Specify the amount of subdomains in the response. `-1` is not available for this list | 50 |
+
+The paging counts subdomains, not error pages: a page holds all error pages of up to `pageSize` subdomains. Pass `sort` when you read more than one page, the API does not order the subdomains without it. The returned map itself has no order.
+
 ## Read
 The read operation returns a single error page by it's ID and domainId
 ```go

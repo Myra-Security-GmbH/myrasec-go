@@ -114,6 +114,13 @@ type Warning struct {
 // HTTP status code or with an error envelope (error: true) in a successful response.
 // Use errors.As to inspect the status code, e.g. to detect a 403 that the API returns
 // when the organization lacks a feature or the user lacks a permission.
+//
+// ValidateSSLCertificateContext is the exception to the error envelope rule: the API
+// answers an upload it would refuse with a successful status, error: true and the
+// validation result. The function then returns that result with Valid false and a nil
+// error, not an APIError. Check Valid and Findings of the result there. Of the answers
+// with a successful status, only an error envelope without a result is returned as an
+// APIError.
 type APIError struct {
 	// StatusCode is the HTTP status code of the response.
 	StatusCode int
@@ -232,6 +239,9 @@ func buildApi(key, secret, token string) *API {
 // request is ever answered from the cache. Every request other than GET flushes the
 // whole cache once it was sent, whatever its outcome, so a read that follows a write of
 // this client is not answered with a response from before that write.
+//
+// A GET of a method with NoCache set, like the export of the audit log, is neither cached
+// nor answered from the cache.
 func (api *API) EnableCaching() {
 	api.caching = true
 	api.cacheTTL = DefaultCachingTTL
@@ -358,8 +368,9 @@ func (api *API) call(ctx context.Context, definition APIMethod, payload ...any) 
 
 	// Only GET responses are cached, and only a GET may be served from the cache. The cache
 	// key is the URL alone, so without this check a PUT or DELETE on a URL that was read
-	// shortly before would be answered from the cache and never reach the API.
-	cachable := api.caching && isCachable(req)
+	// shortly before would be answered from the cache and never reach the API. A method
+	// with NoCache set is left out: it is not looked up below and its response is not stored.
+	cachable := api.caching && isCachable(req) && !definition.NoCache
 
 	var generation uint64
 	if cachable {
@@ -391,6 +402,7 @@ func (api *API) call(ctx context.Context, definition APIMethod, payload ...any) 
 	if !intInSlice(resp.StatusCode, []int{
 		http.StatusOK,
 		http.StatusCreated,
+		http.StatusAccepted,
 		http.StatusNoContent,
 	}) {
 		return nil, newAPIError(resp)
@@ -509,6 +521,41 @@ func decodeSingleElementResponse(resp *http.Response, definition APIMethod) (any
 	}
 
 	return prepareSingleElementResult(*res, definition)
+}
+
+// decodeObjectDataResponse decodes a response whose "data" is a JSON object rather than an
+// array, so the standard decoders cannot be used. The permission check
+// ({"isAuthorized": bool}) and the value lists of the WAF answer this way.
+func decodeObjectDataResponse(resp *http.Response, definition APIMethod) (any, error) {
+	var raw struct {
+		Error         bool            `json:"error"`
+		ErrorMessage  string          `json:"errorMessage"`
+		ViolationList []*Violation    `json:"violationList,omitempty"`
+		Data          json.RawMessage `json:"data"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		return nil, err
+	}
+
+	if raw.Error {
+		return nil, newAPIErrorFromEnvelope(resp.StatusCode, raw.ErrorMessage, raw.ViolationList)
+	}
+
+	if definition.Result == nil {
+		return raw.Data, nil
+	}
+
+	if len(raw.Data) == 0 {
+		return nil, fmt.Errorf("empty data in API response")
+	}
+
+	retValue := reflect.New(reflect.TypeOf(definition.Result))
+	res := retValue.Interface()
+	if err := json.NewDecoder(bytes.NewReader(raw.Data)).Decode(res); err != nil {
+		return nil, err
+	}
+	return res, nil
 }
 
 // decodeBaseResponse decodes the passed http.Response to a Response struct for further processing

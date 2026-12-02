@@ -1,9 +1,13 @@
 package myrasec
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/Myra-Security-GmbH/myrasec-go/v2/pkg/types"
 )
@@ -16,6 +20,13 @@ func getErrorPageMethods() map[string]APIMethod {
 			Action: "domain/%d/errorpages",
 			Method: http.MethodGet,
 			Result: []ErrorPage{},
+		},
+		"listErrorPagesGrouped": {
+			Name:               "listErrorPagesGrouped",
+			Action:             "domain/%d/errorpages-grouped",
+			Method:             http.MethodGet,
+			Result:             map[string][]ErrorPage{},
+			ResponseDecodeFunc: decodeGroupedErrorPagesResponse,
 		},
 		"getErrorPage": {
 			Name:               "getErrorPage",
@@ -142,6 +153,116 @@ func (api *API) ListErrorPagesContext(ctx context.Context, domainId int, params 
 // Deprecated: use ListErrorPagesContext.
 func (api *API) ListErrorPages(domainId int, params map[string]string) ([]ErrorPage, error) {
 	return api.ListErrorPagesContext(context.Background(), domainId, params)
+}
+
+// ListErrorPagesGroupedContext returns the error pages of a domain grouped by subdomain.
+// The keys of the returned map are the subdomain names without a trailing dot.
+//
+// The entries carry no Content: the API leaves it out of this list. GetErrorPageContext
+// returns it for a single error page, ListErrorPagesContext with "includeContent" for all
+// error pages of the domain.
+//
+// The optional params are "search" (matches the subdomain name), "sort" ("subDomainName:asc"
+// or "subDomainName:desc"), "page" and "pageSize". The paging counts subdomains, not error
+// pages: a page holds all error pages of up to "pageSize" subdomains, 50 by default.
+// A "pageSize" of "-1" is not available for this list.
+func (api *API) ListErrorPagesGroupedContext(ctx context.Context, domainId int, params map[string]string) (map[string][]ErrorPage, error) {
+	if _, ok := api.methods["listErrorPagesGrouped"]; !ok {
+		return nil, fmt.Errorf("passed action [%s] is not supported", "listErrorPagesGrouped")
+	}
+
+	definition := api.methods["listErrorPagesGrouped"]
+	definition.Action = fmt.Sprintf(definition.Action, domainId)
+
+	result, err := api.call(ctx, definition, params)
+	if err != nil {
+		return nil, err
+	}
+
+	res, ok := result.(*map[string][]ErrorPage)
+	if !ok {
+		return nil, fmt.Errorf("unexpected result type %T", result)
+	}
+
+	// With caching enabled the decoded map is the one the cache holds and hands out on every
+	// hit. The caller gets a copy of everything it can change: the map, the lists and the
+	// timestamps of the error pages. A change to one result must not show up in later
+	// answers. Two callers must not write to the same data either.
+	return cloneGroupedErrorPages(*res), nil
+}
+
+// cloneGroupedErrorPages returns a deep copy of the passed error pages by subdomain: a new
+// map with new lists whose entries point to timestamps of their own. A nil map stays nil,
+// a nil list too.
+func cloneGroupedErrorPages(grouped map[string][]ErrorPage) map[string][]ErrorPage {
+	if grouped == nil {
+		return nil
+	}
+
+	clone := make(map[string][]ErrorPage, len(grouped))
+	for subDomainName, errorPages := range grouped {
+		copied := slices.Clone(errorPages)
+		for i := range copied {
+			copied[i].Created = cloneDateTime(copied[i].Created)
+			copied[i].Modified = cloneDateTime(copied[i].Modified)
+		}
+		clone[subDomainName] = copied
+	}
+
+	return clone
+}
+
+// cloneDateTime returns a copy of the passed timestamp. It returns nil for nil.
+func cloneDateTime(dateTime *types.DateTime) *types.DateTime {
+	if dateTime == nil {
+		return nil
+	}
+
+	clone := *dateTime
+	return &clone
+}
+
+// decodeGroupedErrorPagesResponse decodes the response of the grouped error page list.
+// The API returns "data" as a JSON object with one attribute per subdomain. Without any
+// error page it returns an empty list instead, so the standard decoders cannot be used.
+func decodeGroupedErrorPagesResponse(resp *http.Response, _ APIMethod) (any, error) {
+	var raw struct {
+		Error         bool            `json:"error"`
+		ErrorMessage  string          `json:"errorMessage"`
+		ViolationList []*Violation    `json:"violationList,omitempty"`
+		Data          json.RawMessage `json:"data"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		return nil, err
+	}
+
+	if raw.Error {
+		return nil, newAPIErrorFromEnvelope(resp.StatusCode, raw.ErrorMessage, raw.ViolationList)
+	}
+
+	pages := map[string][]ErrorPage{}
+
+	data := bytes.TrimSpace(raw.Data)
+	if len(data) == 0 || bytes.Equal(data, []byte("null")) {
+		return &pages, nil
+	}
+
+	if data[0] == '[' {
+		var list []json.RawMessage
+		if err := json.Unmarshal(data, &list); err != nil {
+			return nil, err
+		}
+		if len(list) > 0 {
+			return nil, errors.New("unexpected API response: error pages are not grouped by subdomain")
+		}
+		return &pages, nil
+	}
+
+	if err := json.Unmarshal(data, &pages); err != nil {
+		return nil, err
+	}
+	return &pages, nil
 }
 
 // CreateErrorPageContext creates a new error page using the MYRA API

@@ -38,6 +38,13 @@ func getSSLMethods() map[string]APIMethod {
 			Result:             SSLCertificate{},
 			ResponseDecodeFunc: decodeSSLCertificateSaveResponse,
 		},
+		"validateSSLCertificate": {
+			Name:               "validateSSLCertificate",
+			Action:             "domain/%d/ssl/certificates/validate",
+			Method:             http.MethodPost,
+			Result:             SSLCertificateValidation{},
+			ResponseDecodeFunc: decodeSSLCertificateValidationResponse,
+		},
 		"deleteSSLCertificate": {
 			Name:   "deleteSSLCertificate",
 			Action: "domain/%d/certificates/%d",

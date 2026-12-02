@@ -71,6 +71,112 @@ type SSLIntermediate struct {
 | `Issuer` | string |  |  
 
 
+## Validate
+The validation checks a certificate upload and saves nothing. It takes the object `CreateSSLCertificateContext` or `UpdateSSLCertificateContext` would take and returns what the API found in it. Use it to show the problems of an upload before it is sent.
+
+The API does not offer this operation everywhere yet. Where it is missing, the call returns an `*APIError`.
+
+What the API checks depends on the passed object:
+
+| Passed object | `Operation` of the result | What is checked |
+|---|---|---|
+| Without `ID` and `CertToRefresh` | `create` | A new upload. |
+| With `CertToRefresh`, without `ID` | `renew` | The renewal of the certificate with that ID. |
+| With `ID` | `updateIntermediates` | The passed intermediates against the stored certificate with that ID. `Cert` and `Key` of the passed object are not read. |
+
+Every attribute is optional. A certificate can be checked before its key is at hand: the checks that need the key are then listed in `Pending` and `Complete` is false.
+
+An object with `ID` and without intermediates leaves nothing to check. The result is then valid and complete and has no findings. It says nothing about the stored certificate.
+
+### Example
+```go
+ssl := &myrasec.SSLCertificate{
+    Certificate: &myrasec.Certificate{
+        Cert: crt,
+    },
+    Key: key,
+}
+
+validation, err := api.ValidateSSLCertificateContext(ctx, ssl, domainId)
+if err != nil {
+    log.Fatal(err)
+}
+
+for _, finding := range validation.Findings {
+    log.Printf("%s %s at %s: %s", finding.Severity, finding.Code, finding.PropertyPath, finding.Message)
+}
+
+if !validation.Valid {
+    log.Fatal("the API would refuse this upload")
+}
+```
+
+An upload the API would refuse is no error. The function returns the result with `Valid` false and the reasons in `Findings`. It returns an `*APIError` when the checks could not run at all. The API answers these cases with status 403:
+
+- The user may not manage the certificates of the domain.
+- The certificate named by `ID` or `CertToRefresh` does not exist or belongs to another domain.
+- The user may not edit the certificate named by `ID`.
+
+The API runs the checks again when the certificate is saved. A valid result does not guarantee that a later save succeeds: the certificate can expire in between and a save checks more than the upload itself, for example the assigned subdomains.
+
+```go
+type SSLCertificateValidation struct {
+    Operation     string                                 `json:"operation"`
+    Valid         bool                                   `json:"valid"`
+    Complete      bool                                   `json:"complete"`
+    Findings      []SSLCertificateValidationFinding      `json:"findings"`
+    Pending       []SSLCertificateValidationPendingCheck `json:"pending"`
+    SelectedChain []string                               `json:"selectedChain"`
+    RemovedRoots  []string                               `json:"removedRoots"`
+    Unrelated     []string                               `json:"unrelated"`
+    EvaluatedAt   *types.DateTime                        `json:"evaluatedAt,omitempty"`
+}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `Operation` | string | What saving the passed object would do: `create`, `renew` or `updateIntermediates` (constants `SSLCertificateOperationCreate`, `SSLCertificateOperationRenew` and `SSLCertificateOperationUpdateIntermediates`). |
+| `Valid` | bool | True when no finding has the severity `block` and no check is pending. |
+| `Complete` | bool | False while a check could not run, see `Pending`. |
+| `Findings` | []SSLCertificateValidationFinding | The results of the checks. |
+| `Pending` | []SSLCertificateValidationPendingCheck | The checks that could not run because input is missing or unreadable. |
+| `SelectedChain` | []string | The request fields that hold the intermediates the API would save, the field with the issuer of the certificate first, for example `intermediates[1].cert`. |
+| `RemovedRoots` | []string | The request fields that hold a root certificate. The API does not save root certificates. |
+| `Unrelated` | []string | The request fields that hold a certificate that is not part of the chain of the certificate. |
+| `EvaluatedAt` | *types.DateTime | The time the checks ran at. Checks of the validity period refer to it. |
+
+`SelectedChain`, `RemovedRoots` and `Unrelated` name request fields, not certificates. Each list names a field once. A field that holds several certificates can be in more than one list: `intermediates[0].cert` with an intermediate and a root certificate is in `SelectedChain` and in `RemovedRoots`. `cert` is named when the certificate field carries certificates of its chain. A field in `RemovedRoots` does not have to be dropped from the upload, the API leaves the root certificate out by itself.
+
+```go
+type SSLCertificateValidationFinding struct {
+    Code         string                             `json:"code"`
+    Severity     string                             `json:"severity"`
+    PropertyPath string                             `json:"propertyPath"`
+    Parameters   SSLCertificateValidationParameters `json:"parameters,omitempty"`
+    Message      string                             `json:"message,omitempty"`
+}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `Code` | string | The code of the result, for example `LEAF_EXPIRED`, `LEAF_EXPIRES_SOON`, `KEY_CERTIFICATE_MISMATCH` or `CHAIN_INTERMEDIATE_MISSING`. The API defines the codes and can add new ones. |
+| `Severity` | string | `block` makes the upload invalid, `warn` leaves it valid (constants `SSLCertificateFindingBlock` and `SSLCertificateFindingWarn`). Read the severity from this field, not from the code. |
+| `PropertyPath` | string | The request field the finding belongs to: `cert`, `key`, `password`, `intermediates[n].cert`, `intermediates` for the chain as a whole or `id` for the stored certificate. |
+| `Parameters` | SSLCertificateValidationParameters | The values the text of the finding is built from, for example `subject`, `date`, `days`, `count` or `index`. Nil when the finding has none. |
+| `Message` | string | The text of the finding. The SDK does not ask for a language, the API chooses it. The API returns the texts in separate lists, the SDK copies the matching one here. Empty when the answer carried no text for the finding. Use `Code` to tell findings apart, the texts can change. |
+
+```go
+type SSLCertificateValidationPendingCheck struct {
+    Check  string `json:"check"`
+    Reason string `json:"reason"`
+}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `Check` | string | The check that could not run: `certificate`, `keyMatch` or `chain`. |
+| `Reason` | string | Why it could not run: `CERTIFICATE_MISSING`, `CERTIFICATE_UNREADABLE`, `KEY_MISSING` or `KEY_UNUSABLE`. |
+
 ## Create
 To upload and assign a new certificate send a SSLCertificate object without the attributes "id", "created" and "modified". All attributes are generated by the server and will be returned after that.
 

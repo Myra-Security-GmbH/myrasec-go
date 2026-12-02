@@ -25,11 +25,37 @@ func getWAFMethods() map[string]APIMethod {
 			Method: http.MethodGet,
 			Result: []WAFAction{},
 		},
+		"listWAFConditionMatchingTypes": {
+			Name:               "listWAFConditionMatchingTypes",
+			Action:             "waf/conditions/matching-types",
+			Method:             http.MethodGet,
+			Result:             map[string]map[string]string{},
+			ResponseDecodeFunc: decodeObjectDataResponse,
+		},
+		"listWAFActionValues": {
+			Name:               "listWAFActionValues",
+			Action:             "waf/actions/values",
+			Method:             http.MethodGet,
+			Result:             WAFActionValues{},
+			ResponseDecodeFunc: decodeObjectDataResponse,
+		},
+		"listWAFCountries": {
+			Name:   "listWAFCountries",
+			Action: "waf/countries",
+			Method: http.MethodGet,
+			Result: []WAFCountry{},
+		},
 		"listWAFRules": {
 			Name:   "listWAFRules",
 			Action: "domain/%d/waf-rules",
 			Method: http.MethodGet,
 			Result: []WAFRule{},
+		},
+		"listCombinedWAFRules": {
+			Name:   "listCombinedWAFRules",
+			Action: "domain/%d/waf-rules/list",
+			Method: http.MethodGet,
+			Result: []CombinedWAFRule{},
 		},
 		"fetchWAFRule": {
 			Name:   "fetchWAFRule",
@@ -103,6 +129,15 @@ type WAFRule struct {
 	// Usually set via URL context.
 	SubDomainName string `json:"subDomainName" jsonschema:"The FQDN of the subdomain this rule belongs to. Immutable; usually inferred from the URL parameter."`
 
+	// VHostID is the ID of the subdomain (VHost) the rule belongs to. The API fills it for a
+	// rule of a subdomain. Read-only, the API ignores it on writes.
+	VHostID int `json:"vhostId,omitempty" jsonschema:"The ID of the subdomain (VHost) the rule belongs to. Filled for a rule of a subdomain. Read-only."`
+
+	// CopiedFrom marks the rule as a copy of another rule: it holds the ID of that rule. The
+	// API reads it on create only and stores the value as it is sent. An update does not
+	// change it.
+	CopiedFrom int `json:"copiedFrom,omitempty" jsonschema:"Marks the rule as a copy of another rule: the ID of that rule. Read on create only and stored as it is sent, an update does not change it."`
+
 	// Sort defines the execution order of rules.
 	// Lower numbers are processed first.
 	Sort int `json:"sort" jsonschema:"The execution order/priority. Lower numbers are processed first."`
@@ -125,6 +160,42 @@ type WAFRule struct {
 
 	// Conditions defines the logical checks required to trigger the rule.
 	Conditions []*WAFCondition `json:"conditions" jsonschema:"List of logical conditions that must be satisfied for the rule to trigger."`
+}
+
+// Values of CombinedWAFRule.RuleLevel: where a rule of the combined list comes from.
+const (
+	// WAFRuleLevelSubDomain marks a rule of the subdomain itself.
+	WAFRuleLevelSubDomain = 1
+
+	// WAFRuleLevelDomain marks a rule of the domain that applies to all subdomains.
+	WAFRuleLevelDomain = 2
+
+	// WAFRuleLevelSubDomainTag marks a rule of a tag that is assigned to the subdomain.
+	WAFRuleLevelSubDomainTag = 3
+
+	// WAFRuleLevelDomainTag marks a rule of a tag that is assigned to the domain.
+	WAFRuleLevelDomainTag = 4
+
+	// WAFRuleLevelMyraSubDomainTag marks a rule of a tag managed by Myra that is assigned
+	// to the subdomain.
+	WAFRuleLevelMyraSubDomainTag = 5
+
+	// WAFRuleLevelMyraDomainTag marks a rule of a tag managed by Myra that is assigned to
+	// the domain.
+	WAFRuleLevelMyraDomainTag = 6
+)
+
+// CombinedWAFRule is an entry of the combined WAF rule list: a WAF rule together with its
+// origin. See ListCombinedWAFRulesContext.
+type CombinedWAFRule struct {
+	WAFRule
+
+	// RuleLevel tells where the rule comes from, one of the WAFRuleLevel constants.
+	RuleLevel int `json:"ruleLevel,omitempty" jsonschema:"The origin of the rule: 1 subdomain, 2 domain, 3 tag of the subdomain, 4 tag of the domain, 5 Myra tag of the subdomain, 6 Myra tag of the domain. Read-only."`
+
+	// TagID is the ID of the tag the rule belongs to. It is set for the rules of a tag
+	// only, the levels 3 to 6.
+	TagID int `json:"tagId,omitempty" jsonschema:"The ID of the tag the rule belongs to. Only set for rules of a tag. Read-only."`
 }
 
 // WAFAction represents an operation executed when a WAF rule triggers.
@@ -242,6 +313,121 @@ type WAFCondition struct {
 	AvailablePhases int `json:"availablePhases" jsonschema:"Metadata indicating valid phases: 1=request, 2=response, 3=both. Read-only."`
 }
 
+// WAFConditionMatchingTypesDefault is the key under which
+// ListWAFConditionMatchingTypesContext returns the matching types of the conditions that
+// have no entry of their own. The condition "http_status" is the exception, see there.
+const WAFConditionMatchingTypesDefault = "default"
+
+// WAFActionValues holds the fixed values of the WAF actions that do not take a free
+// custom key, see ListWAFActionValuesContext.
+type WAFActionValues struct {
+	// CustomKey lists the custom keys an action accepts. The outer key is the type of the
+	// action (for example "set_http_status"), the inner map holds each accepted custom key
+	// with its display label. An action without an entry takes a free custom key or none.
+	CustomKey map[string]map[string]string `json:"customKey" jsonschema:"The custom keys an action accepts: action type, then custom key with its display label. Read-only."`
+
+	// RequiresValue tells for a custom key of an action whether a rule has to set a value
+	// with it. The outer key is the type of the action, the inner key the custom key. It
+	// only lists the actions where that depends on the custom key. An action without an
+	// entry needs a value only when the action itself takes one. "score" and
+	// "origin_rate_limit" always do and are not listed here. "block", "allow", "log" and
+	// "verify_human" take none and are not listed either.
+	RequiresValue map[string]map[string]bool `json:"requiresValue" jsonschema:"Whether a custom key of an action needs a value: action type, then custom key. Read-only."`
+}
+
+// WAFCountry is a country the WAF conditions "country" and "continent" can match.
+// Both conditions take a comma separated list of codes as value: "country" the
+// CountryCode of the countries, "continent" the ContinentCode.
+type WAFCountry struct {
+	// ID is the unique identifier of the country. Server-generated.
+	ID int `json:"id" jsonschema:"The unique identifier of the country. Read-only."`
+
+	// CountryCode is the two-letter code of the country, for example "DE".
+	CountryCode string `json:"countryCode" jsonschema:"The two-letter code of the country (e.g. 'DE'). Read-only."`
+
+	// Country is the display name of the country.
+	Country string `json:"country" jsonschema:"The display name of the country. Read-only."`
+
+	// ContinentCode is the two-letter code of the continent the country belongs to,
+	// for example "EU".
+	ContinentCode string `json:"continentCode" jsonschema:"The two-letter code of the continent of the country (e.g. 'EU'). Read-only."`
+
+	// Continent is the display name of the continent.
+	Continent string `json:"continent" jsonschema:"The display name of the continent. Read-only."`
+}
+
+// ListWAFConditionMatchingTypesContext returns the matching types a WAF condition accepts.
+//
+// The outer key is the name of a condition, the inner map holds each matching type with
+// its display label. A condition without an entry of its own uses the types under
+// WAFConditionMatchingTypesDefault.
+//
+// The condition "http_status" is the exception: it has no entry of its own, but the API
+// only accepts the regular expression types for it ("REGEX", "IREGEX", "NOT REGEX" and
+// "NOT IREGEX") and refuses the other types listed under the default key.
+//
+// With caching enabled the result is shared with the cache: do not change the maps.
+func (api *API) ListWAFConditionMatchingTypesContext(ctx context.Context) (map[string]map[string]string, error) {
+	if _, ok := api.methods["listWAFConditionMatchingTypes"]; !ok {
+		return nil, fmt.Errorf("passed action [%s] is not supported", "listWAFConditionMatchingTypes")
+	}
+
+	result, err := api.call(ctx, api.methods["listWAFConditionMatchingTypes"])
+	if err != nil {
+		return nil, err
+	}
+
+	res, ok := result.(*map[string]map[string]string)
+	if !ok {
+		return nil, fmt.Errorf("unexpected result type %T", result)
+	}
+
+	return *res, nil
+}
+
+// ListWAFActionValuesContext returns the fixed values of the WAF actions that do not take
+// a free custom key: the custom keys such an action accepts and whether a custom key
+// needs a value.
+//
+// With caching enabled the result is shared with the cache: do not change its maps.
+func (api *API) ListWAFActionValuesContext(ctx context.Context) (*WAFActionValues, error) {
+	if _, ok := api.methods["listWAFActionValues"]; !ok {
+		return nil, fmt.Errorf("passed action [%s] is not supported", "listWAFActionValues")
+	}
+
+	result, err := api.call(ctx, api.methods["listWAFActionValues"])
+	if err != nil {
+		return nil, err
+	}
+
+	res, ok := result.(*WAFActionValues)
+	if !ok {
+		return nil, fmt.Errorf("unexpected result type %T", result)
+	}
+
+	return res, nil
+}
+
+// ListWAFCountriesContext returns the countries the WAF conditions "country" and
+// "continent" can match. The API returns all of them in one answer, without paging.
+func (api *API) ListWAFCountriesContext(ctx context.Context) ([]WAFCountry, error) {
+	if _, ok := api.methods["listWAFCountries"]; !ok {
+		return nil, fmt.Errorf("passed action [%s] is not supported", "listWAFCountries")
+	}
+
+	result, err := api.call(ctx, api.methods["listWAFCountries"])
+	if err != nil {
+		return nil, err
+	}
+
+	res, ok := result.(*[]WAFCountry)
+	if !ok {
+		return nil, fmt.Errorf("unexpected result type %T", result)
+	}
+
+	return *res, nil
+}
+
 // ListWAFConditionsContext returns a list of available WAF conditions
 func (api *API) ListWAFConditionsContext(ctx context.Context) ([]WAFCondition, error) {
 	if _, ok := api.methods["listWAFConditions"]; !ok {
@@ -318,6 +504,35 @@ func (api *API) ListWAFRulesContext(ctx context.Context, domainId int, params ma
 // Deprecated: use ListWAFRulesContext.
 func (api *API) ListWAFRules(domainId int, params map[string]string) ([]WAFRule, error) {
 	return api.ListWAFRulesContext(context.Background(), domainId, params)
+}
+
+// ListCombinedWAFRulesContext returns all WAF rules that apply to a subdomain in one list:
+// its own rules, the rules of the domain and the rules of the tags assigned to them. Every
+// entry carries its origin in RuleLevel. The list is ordered by RuleLevel, then by Sort.
+//
+// The optional params are "subDomain" (the name of the subdomain), "page" and "pageSize".
+// Without "subDomain" the list holds the rules that apply to the whole domain only: the
+// levels WAFRuleLevelDomain, WAFRuleLevelDomainTag and WAFRuleLevelMyraDomainTag.
+// The API returns one page per request: the first 50 rules without paging params, all rules
+// with a "pageSize" of "-1".
+func (api *API) ListCombinedWAFRulesContext(ctx context.Context, domainId int, params map[string]string) ([]CombinedWAFRule, error) {
+	if _, ok := api.methods["listCombinedWAFRules"]; !ok {
+		return nil, fmt.Errorf("passed action [%s] is not supported", "listCombinedWAFRules")
+	}
+
+	definition := api.methods["listCombinedWAFRules"]
+	definition.Action = fmt.Sprintf(definition.Action, domainId)
+
+	result, err := api.call(ctx, definition, params)
+	if err != nil {
+		return nil, err
+	}
+
+	res, ok := result.(*[]CombinedWAFRule)
+	if !ok {
+		return nil, fmt.Errorf("unexpected result type %T", result)
+	}
+	return *res, nil
 }
 
 // FetchWAFRuleContext returns a single WAF rule for the given ID

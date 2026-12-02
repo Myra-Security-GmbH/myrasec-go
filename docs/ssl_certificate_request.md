@@ -19,6 +19,8 @@ type SSLCertificateRequest struct {
 	Status                   string                            `json:"status,omitempty"`
 	FailureReason            string                            `json:"failureReason,omitempty"`
 	CustomerActionable       bool                              `json:"customerActionable,omitempty"`
+	ProviderErrorCode        string                            `json:"providerErrorCode,omitempty"`
+	ProviderErrorDetail      string                            `json:"providerErrorDetail,omitempty"`
 	SubjectAlternativeNames  []SSLCertificateRequestSAN        `json:"subjectAlternativeNames"`
 	Assignments              []SSLCertificateRequestAssignment `json:"assignments"`
 	MultiDomain              bool                              `json:"multiDomain,omitempty"`
@@ -38,7 +40,9 @@ type SSLCertificateRequest struct {
 | `Provider` | string | The certificate provider. Valid values: `LETS_ENCRYPT`, `SECTIGO`, `DTRUST`. Use the constants `myrasec.SSLProviderLetsEncrypt`, `myrasec.SSLProviderSectigo` and `myrasec.SSLProviderDTrust`. |
 | `Status` | string | Reports the progress of the issuance, see [Status](#status). Read-only, the transitions happen on the server. |
 | `FailureReason` | string | The reason code when the status is `FAILED`, see [Status](#status). Read-only. |
-| `CustomerActionable` | bool | True when the failure reason is a DNS or CNAME issue the customer can resolve, false when Myra or the certificate authority has to act. Read-only. |
+| `CustomerActionable` | bool | True when the customer can resolve the failure: the failure reason is a DNS or CNAME issue or the provider error is one the customer resolves at the certificate provider. False when Myra or the certificate authority has to act. Read-only. |
+| `ProviderErrorCode` | string | The cause of the failure at the certificate provider, see [Status](#status). Empty when the failure has no cause at the provider. Read-only. |
+| `ProviderErrorDetail` | string | The message of the certificate provider for the failure, up to 500 characters. Read-only. |
 | `SubjectAlternativeNames` | []SSLCertificateRequestSAN | The names the certificate has to cover. Wildcards (`*.example.com`) are allowed as the leftmost label. Names made redundant by a wildcard in the same request are dropped by the server. |
 | `Assignments` | []SSLCertificateRequestAssignment | The subdomains the issued certificate is assigned to. Each subdomain has to exist as a DNS record in the Myra system. |
 | `MultiDomain` | bool | True when the subject alternative names span more than one domain. Read-only. |
@@ -86,6 +90,18 @@ The `ID`, `Created` and `Modified` attributes of both nested objects are server-
 | `VALIDATION_ERROR` | no | The validation stage failed on the Myra or CA side, for example a rate limit or a lost connection. |
 | `ORDER_FAILED` | no | The certificate authority rejected the order. |
 | `CERT_LOAD_FAILED` | no | The issued certificate could not be loaded into the platform. |
+
+When the certificate provider reported the cause of a failure, `ProviderErrorCode` names it and `ProviderErrorDetail` holds the message of the provider. The constants `SSLCertificateRequestProviderErrorDomainNotAuthorized` to `SSLCertificateRequestProviderErrorRejected` hold the codes. `CustomerActionable` is true for a provider error the customer resolves, whatever the failure reason is.
+
+| Provider error | Customer actionable | Meaning |
+|---|---|---|
+| `PROVIDER_DOMAIN_NOT_AUTHORIZED` | yes | The domain is not authorized in the account at the provider. |
+| `PROVIDER_APPROVAL_PENDING` | yes | The order waits for an approval or for the validation of the organization in the account at the provider. |
+| `PROVIDER_CREDENTIALS_INVALID` | yes | The provider does not accept the stored credentials. |
+| `PROVIDER_ENDPOINT_INVALID` | yes | The stored directory URL of the provider does not answer as expected. |
+| `PROVIDER_RATE_LIMITED` | no | The provider limited the requests. |
+| `PROVIDER_CONFIGURATION_ERROR` | no | The setup of the provider at Myra is incomplete. |
+| `PROVIDER_REJECTED` | no | Any other final rejection by the provider. |
 
 ## Create
 To create a new managed certificate request send a `SSLCertificateRequest` without the attributes `ID`, `Created` and `Modified`. The response carries the persisted request in status `OPEN`. The certificate is issued asynchronously, see [End-to-end example](#end-to-end-example-lets-encrypt).
