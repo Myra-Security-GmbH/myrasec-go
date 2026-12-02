@@ -97,6 +97,8 @@ if err != nil {
 
 A successful status with an error envelope (`error: true`, used by some endpoints for validation failures) is returned as `*APIError` as well. Its `StatusCode` is the successful status and its message carries the violations and the error message without a status prefix, exactly the message the library returned before `APIError` existed. Errors that happen before a response arrives (network errors, the client side rate limit, an unsupported action) are returned as plain errors.
 
+`ValidateSSLCertificateContext` is the exception. The API answers an upload it would refuse with a successful status, `error: true` and the validation result. The function then returns that result with `Valid` false and a nil error, not an `*APIError`. A nil error does not mean the upload is fine there: check `Valid` and `Findings` of the result, see [Validate](./ssl.md#validate). Of the answers with a successful status, only an error envelope without a result is returned as `*APIError`.
+
 ## Retries
 The client retries a request when `SetMaxRetries` is set to a value above 1 (the default is 1, a single attempt) and the API answers with one of these statuses:
 
