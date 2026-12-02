@@ -112,3 +112,90 @@ if err != nil {
     log.Fatal(err)
 }
 ```
+
+
+## Export
+The export returns the IP filters of a subdomain as a CSV file. The user needs the permission to read the IP filters of the subdomain, otherwise the API answers with status 403.
+
+### Example
+```go
+csv, err := api.ExportIPFiltersContext(ctx, domainId, "www.example.com", "BLACKLIST")
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+The last argument is the type of the filters to export: `BLACKLIST`, `WHITELIST` or `WHITELIST_REQUEST_LIMITER`. The API knows them as `BLOCKLIST`, `ALLOWLIST` and `ALLOWLIST_REQUEST_LIMITER` too. Any other value, another spelling like `blacklist` included, returns an error and sends no request: the API ignores a type it does not know and would export the filters of all types.
+
+With an empty string the filters of all types are exported. The file has no column for the type, so the types cannot be told apart in such a file anymore. Export each type on its own when the file is meant for an import.
+
+The file looks like this:
+```
+IP,Expires on,Comments
+192.0.2.0/24,2026-12-31T00:00:00+01:00,office
+198.51.100.7/32,,
+```
+
+| column | description |
+|---|---|
+| `IP` | The address or the range of the filter in CIDR notation. |
+| `Expires on` | The expire date in `ISO 8601` format. Empty for a filter without expire date. |
+| `Comments` | The comment of the filter. Empty for a filter without comment. |
+
+- The first line always holds the column names. A subdomain without filters of the type returns this line only.
+- Enabled and disabled filters are exported alike. `Enabled` is not part of the file.
+- The API writes the comment as it is: a comma or a quote in a comment is not escaped.
+- One export holds at most 99999 filters.
+
+
+## Import
+The import creates or updates the IP filters of a subdomain from CSV content. The user needs the permission to create IP filters for the subdomain, otherwise the API answers with status 403.
+
+### Example
+```go
+csv := "192.0.2.0/24,2026-12-31 00:00:00,office\n" +
+    "198.51.100.7\n"
+
+err := api.ImportIPFiltersContext(ctx, domainId, "www.example.com", "BLACKLIST", csv)
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+All filters of the content get the passed type: `BLACKLIST`, `WHITELIST` or `WHITELIST_REQUEST_LIMITER`. The API knows them as `BLOCKLIST`, `ALLOWLIST` and `ALLOWLIST_REQUEST_LIMITER` too. The type is required. Without one or with any other value, another spelling like `blacklist` included, the function returns an error and sends no request. The API itself does not refuse a type it does not know: it would match the existing filters of all types and change them.
+
+Each line is one filter. Empty lines are skipped. The values of a line are separated by commas:
+
+| position | value | description |
+|---|---|---|
+| 1 | address | A single IP address or a range in CIDR notation, for example `192.0.2.0/24`. Required. A range is stored with its first address: `192.0.2.5/24` becomes `192.0.2.0/24`. |
+| 2 | expire date | Optional. Either `YYYY-MM-DD hh:mm:ss` or `ISO 8601` with a time zone offset (`2026-12-31T00:00:00+01:00`). A date without an offset is read in the time zone of the API. A value in another format is ignored: the filter is imported without expire date, an existing filter loses its expire date. |
+| 3 | comment | Optional. Everything after the second comma is the comment. The API reads the line as CSV: it removes double quotes that enclose a value and spaces around the comment. |
+
+- The content must not start with a line of column names. Remove the first line of an exported file before importing it, otherwise the API reports it as a refused line.
+- A filter of the same type that exists for the address already is updated: its prefix length, its expire date and its comment are replaced by the values of the line, also by empty ones. Only the address decides which filter that is, not the prefix length: the line `192.0.2.0` turns an existing filter `192.0.2.0/24` into `192.0.2.0/32`.
+- Every imported filter is enabled, an updated one as well.
+- When the same range occurs more than once in the content, only its first line is used.
+- The API checks every entry and refuses the ones that are not valid: an address it cannot read, a range that overlaps another filter of the subdomain (of any type) and an expire date for `WHITELIST_REQUEST_LIMITER`.
+
+### Refused lines
+The API imports line by line. An entry it refuses is not created, all other lines are imported anyway. The function then returns an `*APIError` with the status code 201 and the violations of the refused entries.
+
+```go
+err := api.ImportIPFiltersContext(ctx, domainId, "www.example.com", "BLACKLIST", csv)
+
+var apiErr *myrasec.APIError
+switch {
+case errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusCreated:
+    // The import ran, but not for every line.
+    for _, violation := range apiErr.Violations {
+        log.Printf("entry refused: %s", violation.Message)
+    }
+case err != nil:
+    log.Fatal(err)
+}
+```
+
+- The violations do not tell which line they belong to. One entry can come back with more than one violation and a repeated line with none, so their number is not the number of refused lines.
+- A refused line for a filter that exists already can still change that filter (prefix length, expire date, comment, enabled). List or export the filters after such an error to see what was imported.
+- The API answers with status 400, 401, 403 or 404 before the import starts. After any other error, for example a status 500 or a timeout, the import may have run: read the filters before you run it again.
