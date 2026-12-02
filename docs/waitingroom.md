@@ -105,6 +105,39 @@ if err != nil {
 ```
 
 
+## Feature
+`GetWaitingRoomFeatureContext` returns whether the organization of the user can use waiting rooms and how many of them.
+
+```go
+type WaitingRoomFeature struct {
+    Visible       bool `json:"visible"`
+    Enabled       bool `json:"enabled"`
+    Limit         int  `json:"limit"`
+    NumberOfRooms int  `json:"numberOfRooms"`
+}
+```
+
+| Field | Type | Description|
+|---|---|---|
+| `Visible` | bool | Shows if the organization has the product that waiting rooms are part of. It does not say that waiting rooms can be used, see `Enabled`. |
+| `Enabled` | bool | Shows if the feature is active and can be used. |
+| `Limit` | int | The maximum number of waiting rooms. It is 0 while the feature is not enabled. |
+| `NumberOfRooms` | int | The number of waiting rooms of the organization the user may read. The API counts all waiting rooms of the organization against `Limit`. |
+
+### Example
+```go
+feature, err := api.GetWaitingRoomFeatureContext(ctx)
+if err != nil {
+    log.Fatal(err)
+}
+
+if !feature.Enabled || feature.NumberOfRooms >= feature.Limit {
+    log.Fatal("no further waiting room can be created")
+}
+```
+
+The check only works in this direction. A user who may not read all waiting rooms of the organization sees a `NumberOfRooms` below the real number, so the API can refuse a create although `NumberOfRooms` is below `Limit`.
+
 ## Update
 Updating a Waiting Room is very similar to creating a new one. The main difference is that an update will need the "id" and "modified" attributes to identify the version of the object you are trying to update.
 

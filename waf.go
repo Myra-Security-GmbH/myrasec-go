@@ -25,6 +25,26 @@ func getWAFMethods() map[string]APIMethod {
 			Method: http.MethodGet,
 			Result: []WAFAction{},
 		},
+		"listWAFConditionMatchingTypes": {
+			Name:               "listWAFConditionMatchingTypes",
+			Action:             "waf/conditions/matching-types",
+			Method:             http.MethodGet,
+			Result:             map[string]map[string]string{},
+			ResponseDecodeFunc: decodeObjectDataResponse,
+		},
+		"listWAFActionValues": {
+			Name:               "listWAFActionValues",
+			Action:             "waf/actions/values",
+			Method:             http.MethodGet,
+			Result:             WAFActionValues{},
+			ResponseDecodeFunc: decodeObjectDataResponse,
+		},
+		"listWAFCountries": {
+			Name:   "listWAFCountries",
+			Action: "waf/countries",
+			Method: http.MethodGet,
+			Result: []WAFCountry{},
+		},
 		"listWAFRules": {
 			Name:   "listWAFRules",
 			Action: "domain/%d/waf-rules",
@@ -249,6 +269,121 @@ type WAFCondition struct {
 	// AvailablePhases indicates in which request phases this condition is valid.
 	// 1=request, 2=response, 3=both. Read-only metadata.
 	AvailablePhases int `json:"availablePhases" jsonschema:"Metadata indicating valid phases: 1=request, 2=response, 3=both. Read-only."`
+}
+
+// WAFConditionMatchingTypesDefault is the key under which
+// ListWAFConditionMatchingTypesContext returns the matching types of the conditions that
+// have no entry of their own. The condition "http_status" is the exception, see there.
+const WAFConditionMatchingTypesDefault = "default"
+
+// WAFActionValues holds the fixed values of the WAF actions that do not take a free
+// custom key, see ListWAFActionValuesContext.
+type WAFActionValues struct {
+	// CustomKey lists the custom keys an action accepts. The outer key is the type of the
+	// action (for example "set_http_status"), the inner map holds each accepted custom key
+	// with its display label. An action without an entry takes a free custom key or none.
+	CustomKey map[string]map[string]string `json:"customKey" jsonschema:"The custom keys an action accepts: action type, then custom key with its display label. Read-only."`
+
+	// RequiresValue tells for a custom key of an action whether a rule has to set a value
+	// with it. The outer key is the type of the action, the inner key the custom key. It
+	// only lists the actions where that depends on the custom key. An action without an
+	// entry needs a value only when the action itself takes one. "score" and
+	// "origin_rate_limit" always do and are not listed here. "block", "allow", "log" and
+	// "verify_human" take none and are not listed either.
+	RequiresValue map[string]map[string]bool `json:"requiresValue" jsonschema:"Whether a custom key of an action needs a value: action type, then custom key. Read-only."`
+}
+
+// WAFCountry is a country the WAF conditions "country" and "continent" can match.
+// Both conditions take a comma separated list of codes as value: "country" the
+// CountryCode of the countries, "continent" the ContinentCode.
+type WAFCountry struct {
+	// ID is the unique identifier of the country. Server-generated.
+	ID int `json:"id" jsonschema:"The unique identifier of the country. Read-only."`
+
+	// CountryCode is the two-letter code of the country, for example "DE".
+	CountryCode string `json:"countryCode" jsonschema:"The two-letter code of the country (e.g. 'DE'). Read-only."`
+
+	// Country is the display name of the country.
+	Country string `json:"country" jsonschema:"The display name of the country. Read-only."`
+
+	// ContinentCode is the two-letter code of the continent the country belongs to,
+	// for example "EU".
+	ContinentCode string `json:"continentCode" jsonschema:"The two-letter code of the continent of the country (e.g. 'EU'). Read-only."`
+
+	// Continent is the display name of the continent.
+	Continent string `json:"continent" jsonschema:"The display name of the continent. Read-only."`
+}
+
+// ListWAFConditionMatchingTypesContext returns the matching types a WAF condition accepts.
+//
+// The outer key is the name of a condition, the inner map holds each matching type with
+// its display label. A condition without an entry of its own uses the types under
+// WAFConditionMatchingTypesDefault.
+//
+// The condition "http_status" is the exception: it has no entry of its own, but the API
+// only accepts the regular expression types for it ("REGEX", "IREGEX", "NOT REGEX" and
+// "NOT IREGEX") and refuses the other types listed under the default key.
+//
+// With caching enabled the result is shared with the cache: do not change the maps.
+func (api *API) ListWAFConditionMatchingTypesContext(ctx context.Context) (map[string]map[string]string, error) {
+	if _, ok := api.methods["listWAFConditionMatchingTypes"]; !ok {
+		return nil, fmt.Errorf("passed action [%s] is not supported", "listWAFConditionMatchingTypes")
+	}
+
+	result, err := api.call(ctx, api.methods["listWAFConditionMatchingTypes"])
+	if err != nil {
+		return nil, err
+	}
+
+	res, ok := result.(*map[string]map[string]string)
+	if !ok {
+		return nil, fmt.Errorf("unexpected result type %T", result)
+	}
+
+	return *res, nil
+}
+
+// ListWAFActionValuesContext returns the fixed values of the WAF actions that do not take
+// a free custom key: the custom keys such an action accepts and whether a custom key
+// needs a value.
+//
+// With caching enabled the result is shared with the cache: do not change its maps.
+func (api *API) ListWAFActionValuesContext(ctx context.Context) (*WAFActionValues, error) {
+	if _, ok := api.methods["listWAFActionValues"]; !ok {
+		return nil, fmt.Errorf("passed action [%s] is not supported", "listWAFActionValues")
+	}
+
+	result, err := api.call(ctx, api.methods["listWAFActionValues"])
+	if err != nil {
+		return nil, err
+	}
+
+	res, ok := result.(*WAFActionValues)
+	if !ok {
+		return nil, fmt.Errorf("unexpected result type %T", result)
+	}
+
+	return res, nil
+}
+
+// ListWAFCountriesContext returns the countries the WAF conditions "country" and
+// "continent" can match. The API returns all of them in one answer, without paging.
+func (api *API) ListWAFCountriesContext(ctx context.Context) ([]WAFCountry, error) {
+	if _, ok := api.methods["listWAFCountries"]; !ok {
+		return nil, fmt.Errorf("passed action [%s] is not supported", "listWAFCountries")
+	}
+
+	result, err := api.call(ctx, api.methods["listWAFCountries"])
+	if err != nil {
+		return nil, err
+	}
+
+	res, ok := result.(*[]WAFCountry)
+	if !ok {
+		return nil, fmt.Errorf("unexpected result type %T", result)
+	}
+
+	return *res, nil
 }
 
 // ListWAFConditionsContext returns a list of available WAF conditions

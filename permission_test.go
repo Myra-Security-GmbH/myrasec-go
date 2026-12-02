@@ -3,6 +3,7 @@ package myrasec
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -114,7 +115,7 @@ func TestDecodePermissionCheckResponseAuthorized(t *testing.T) {
 		Body:   io.NopCloser(bytes.NewBufferString(`{"error":false,"data":{"isAuthorized":true}}`)),
 	}
 
-	result, err := decodePermissionCheckResponse(&resp, methods["checkMyPermission"])
+	result, err := decodeObjectDataResponse(&resp, methods["checkMyPermission"])
 	if err != nil {
 		t.Errorf("Expected not to get an error but got [%s]", err.Error())
 	}
@@ -137,7 +138,7 @@ func TestDecodePermissionCheckResponseUnauthorized(t *testing.T) {
 		Body:   io.NopCloser(bytes.NewBufferString(`{"error":false,"data":{"isAuthorized":false}}`)),
 	}
 
-	result, err := decodePermissionCheckResponse(&resp, methods["checkMyPermission"])
+	result, err := decodeObjectDataResponse(&resp, methods["checkMyPermission"])
 	if err != nil {
 		t.Errorf("Expected not to get an error but got [%s]", err.Error())
 	}
@@ -152,17 +153,40 @@ func TestDecodePermissionCheckResponseUnauthorized(t *testing.T) {
 	}
 }
 
+// TestDecodePermissionCheckResponseError covers an answer the API flags as an error. The
+// answer carries "data" that decodes into the result, so only the error flag can turn it
+// into an error: it is returned as an APIError with the status and the violations, without
+// a result.
 func TestDecodePermissionCheckResponseError(t *testing.T) {
 	methods := initializeMethods()
 
 	resp := http.Response{
-		Status: strconv.Itoa(http.StatusBadRequest),
-		Body:   io.NopCloser(bytes.NewBufferString(`{"error":true,"violationList":[{"propertypath":"action","message":"invalid action"}]}`)),
+		Status:     strconv.Itoa(http.StatusBadRequest),
+		StatusCode: http.StatusBadRequest,
+		Body:       io.NopCloser(bytes.NewBufferString(`{"error":true,"errorMessage":"validation failed","violationList":[{"propertypath":"action","message":"invalid action"}],"data":{"isAuthorized":true}}`)),
 	}
 
-	_, err := decodePermissionCheckResponse(&resp, methods["checkMyPermission"])
-	if err == nil {
-		t.Error("Expected to get an error but got nil")
+	result, err := decodeObjectDataResponse(&resp, methods["checkMyPermission"])
+
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("Expected an *APIError but got %T: %v", err, err)
+	}
+
+	if apiErr.StatusCode != http.StatusBadRequest {
+		t.Errorf("Expected status %d but got %d", http.StatusBadRequest, apiErr.StatusCode)
+	}
+
+	if apiErr.ErrorMessage != "validation failed" {
+		t.Errorf("Expected the error message of the answer but got [%s]", apiErr.ErrorMessage)
+	}
+
+	if len(apiErr.Violations) != 1 || apiErr.Violations[0].Message != "invalid action" {
+		t.Errorf("Expected the violation of the answer but got %v", apiErr.Violations)
+	}
+
+	if result != nil {
+		t.Errorf("Expected no result but got %v", result)
 	}
 }
 
@@ -174,7 +198,7 @@ func TestDecodePermissionCheckResponseInvalidBody(t *testing.T) {
 		Body:   io.NopCloser(bytes.NewBufferString(`{"this will not work": func(){}}`)),
 	}
 
-	_, err := decodePermissionCheckResponse(&resp, methods["checkMyPermission"])
+	_, err := decodeObjectDataResponse(&resp, methods["checkMyPermission"])
 	if err == nil {
 		t.Error("Expected to get an error but got nil")
 	}
