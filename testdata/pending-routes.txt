@@ -2,4 +2,3 @@
 # list yet. Each one needs a reason. TestPendingRoutesAreNotDocumentedYet fails
 # once a route shows up in documented-routes.txt, so remove it here when that
 # happens. Keep this file empty whenever possible.
-POST /domain/*/ssl/certificates/validate # not part of the production API documentation yet
