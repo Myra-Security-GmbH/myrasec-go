@@ -150,7 +150,7 @@ func TestListSettings(t *testing.T) {
 	}
 
 	if settings.CSPNoncePSK == nil || *settings.CSPNoncePSK != "!my-placeholder-123!" {
-		t.Errorf("Expected to get Setting with CSPNoncePSK [%s] but got %v", "!my-placeholder-123!", settings.CSPNoncePSK)
+		t.Errorf("Expected to get Setting with CSPNoncePSK [%s] but got %s", "!my-placeholder-123!", stringPtrStr(settings.CSPNoncePSK))
 	}
 
 	if settings.DiffieHellmanExchange != 2048 {

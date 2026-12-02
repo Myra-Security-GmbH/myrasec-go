@@ -1,8 +1,9 @@
 package myrasec
 
 import (
+	"encoding/json"
 	"errors"
-	"reflect"
+	"fmt"
 	"regexp"
 )
 
@@ -13,6 +14,9 @@ const CSPNoncePSKPattern = "^![a-z0-9_,-]{8,126}!$"
 // ErrInvalidCSPNoncePSK is returned when a CSP nonce PSK does not match CSPNoncePSKPattern.
 // The error never contains the PSK, so it can be logged.
 var ErrInvalidCSPNoncePSK = errors.New(`invalid CSP nonce PSK: it must start and end with "!" and contain 8 to 126 lowercase letters, digits, "_", "," or "-" in between`)
+
+// ErrInvalidCSPNoncePSKType is returned when the csp_nonce_psk value of a partial update is not encoded as a JSON string or null.
+var ErrInvalidCSPNoncePSKType = errors.New("invalid CSP nonce PSK type: csp_nonce_psk must be sent as a string or nil")
 
 var cspNoncePSKRegexp = regexp.MustCompile(CSPNoncePSKPattern)
 
@@ -36,23 +40,19 @@ func (s *Settings) validateCSPNoncePSK() error {
 
 func validatePartialCSPNoncePSK(settings map[string]any) error {
 	value, ok := settings["csp_nonce_psk"]
-	if !ok || value == nil {
+	if !ok {
 		return nil
 	}
 
-	rv := reflect.ValueOf(value)
-	if rv.Kind() == reflect.Pointer {
-		if rv.IsNil() {
-			return nil
-		}
-		rv = rv.Elem()
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Errorf("%w, got %T", ErrInvalidCSPNoncePSKType, value)
 	}
-	if rv.Kind() != reflect.String {
-		return ErrInvalidCSPNoncePSK
+	var psk *string
+	if err := json.Unmarshal(encoded, &psk); err != nil {
+		return fmt.Errorf("%w, got %T", ErrInvalidCSPNoncePSKType, value)
 	}
-
-	psk := rv.String()
-	return validateCSPNoncePSKValue(&psk)
+	return validateCSPNoncePSKValue(psk)
 }
 
 func validateCSPNoncePSKValue(psk *string) error {

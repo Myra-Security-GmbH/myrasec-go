@@ -94,7 +94,7 @@ type Settings struct {
 | CDN | bool | ~~Should this subdomain be used as Content Delivery Node (CDN). After enabling the CDN you will be able to create buckets and upload files using the Myra upload API.~~ **NOTE:** This setting is deprecated and has no effect anymore. |
 | ClientMaxBodySize | int | Sets the maximum allowed size of the client request body, specified in the “Content-Length” request header field. |
 | CookieName | string | Specifies the cookie name when balancing_method is cookie_based. |
-| CSPNonce | *bool | Enables or disables the replacement of the CSP nonce PSK with a fresh nonce for every response. Not supported together with Caching 3.x (Brotli). See [CSP nonce settings](#csp-nonce-settings). |
+| CSPNonce | *bool | Enables or disables the replacement of the CSP nonce PSK with a new random nonce on every delivery. Only text responses whose `Content-Security-Policy` header contains the PSK are changed. Not supported together with Caching 3.x (Brotli). See [CSP nonce settings](#csp-nonce-settings). |
 | CSPNoncePSK | *string | The placeholder (PSK) the origin sends instead of a nonce. Sensitive. See [CSP nonce settings](#csp-nonce-settings). |
 | DiffieHellmanExchange | int | Defines the size of the Diffie-Hellman key exchange parameters in bits. Please, note that Java 6 and 7 do not support Diffie-Hellman parameters larger than 1024 bits. If your server expects to receive connections from java 6 clients and wants to enable PFS, it must provide a DHE parameter of 1024 bits. |
 | DisableForwardFor | *bool | Disable the forwarded for replacement. |
@@ -194,7 +194,16 @@ if err != nil {
 
 ## CSP nonce settings
 
-With `csp_nonce` on, the edge replaces the PSK (`csp_nonce_psk`) wherever the origin's response carries it, in the headers and in the body, with a fresh nonce for every response. The origin then sends the PSK instead of a nonce, for example `Content-Security-Policy: script-src 'nonce-!my-placeholder-123!'` and `<script nonce="!my-placeholder-123!">`. The API accepts both settings only where the CSP nonce feature is enabled. Elsewhere a read leaves them out, so the fields stay `nil`, and a request that writes one of them is refused as a whole with the violation `Unknown attribute`: the other settings of the same request are not saved either.
+With `csp_nonce` on, the CDN replaces the PSK (`csp_nonce_psk`) in the `Content-Security-Policy` header and in the response body with a new random nonce on every delivery, so pages with a strict Content Security Policy stay cacheable. The origin sends the PSK instead of a nonce, for example `Content-Security-Policy: script-src 'nonce-!my-placeholder-123!'` and `<script nonce="!my-placeholder-123!">`.
+
+Only text responses whose `Content-Security-Policy` header contains the PSK are changed. Every other response is delivered unchanged, PSK included:
+
+- a response whose `Content-Security-Policy` header does not contain the PSK, even when the body does,
+- a PSK that is only in another header, such as `Content-Security-Policy-Report-Only`,
+- a response that is not text,
+- a request over plain HTTP: only HTTPS responses are changed.
+
+A PSK that reached a visitor unchanged counts as compromised (see [Sensitivity](#sensitivity)), so the origin should send the PSK only in responses that the CDN changes. The API accepts both settings only where the CSP nonce feature is enabled. Elsewhere a read leaves them out, so the fields stay `nil`, and a request that writes one of them is refused as a whole with the violation `Unknown attribute`: the other settings of the same request are not saved either.
 
 Both settings inherit independently from the tag and the domain (`ALL-<domainId>.`): a subdomain can switch the replacement on and use the domain's PSK.
 
@@ -225,11 +234,15 @@ _, ownPSK := configured["csp_nonce_psk"]
 | `true` / `false` | on / off on this level | - |
 | a PSK | - | set or rotated on this level |
 | `nil` (partial update only) | back to inherit | back to inherit |
-| `""` | refused by the API | back to inherit |
+| `""` | refused by the API | back to inherit (see the refusals below) |
 
 Switching off keeps the PSK. Use `UpdateSettingsPartialContext` (or `UpdateTagSettingsPartialContext`): it sends only the keys of the map, so other settings stay as they are, and `nil` sends a subdomain back to inherit.
 
-Do not send a `Settings` value read with `ListSettingsContext` back with the deprecated `UpdateSettingsContext`. The read holds the effective values, so the update would store the inherited PSK on the subdomain itself, and a later rotation on the domain or the tag would no longer reach it.
+Do not send a `Settings` value read with `ListSettingsContext` back with the deprecated `UpdateSettingsContext`, not even to change an unrelated setting. Where the feature is enabled, the read always holds both fields with their effective values (or the defaults `false` and `""`), so the update sends them too:
+
+- The inherited PSK is stored on the subdomain itself, so a later rotation on the domain or the tag no longer reaches it.
+- `csp_nonce` is stored on the subdomain itself. If it was `false`, a later switch-on on the domain or a tag no longer reaches the subdomain: the origin then sends the PSK and this subdomain delivers it unchanged.
+- On a subdomain that still sets the nonce through a manual configuration, the API refuses the whole request, because it contains the CSP nonce settings.
 
 ```go
 // enable with a PSK
@@ -250,11 +263,12 @@ _, err = api.UpdateSettingsPartialContext(ctx, map[string]any{"csp_nonce": true,
 
 ### PSK format and validation
 
-A PSK starts and ends with `!` and has 8 to 126 characters of `a-z`, `0-9`, `_`, `,` and `-` in between (`myrasec.CSPNoncePSKPattern`). The whole value has to match: it is neither trimmed nor lowercased. The update functions check a PSK before they send anything and return `myrasec.ErrInvalidCSPNoncePSK` for an invalid one; `nil` and `""` are not checked, because they remove the PSK. In a partial update, any string type or pointer to one is checked, and a value that is not a string is refused. `myrasec.ValidateCSPNoncePSK` runs the same check on its own. The error never contains the PSK.
+A PSK starts and ends with `!` and has 8 to 126 characters of `a-z`, `0-9`, `_`, `,` and `-` in between (`myrasec.CSPNoncePSKPattern`). The whole value has to match: it is neither trimmed nor lowercased. The update functions check a PSK before they send anything and return `myrasec.ErrInvalidCSPNoncePSK` for an invalid one; `nil` and `""` are not checked, because they remove the PSK. A partial update checks the value as it is sent, after JSON encoding, so pointers, `json.RawMessage` and types with their own `MarshalJSON` or `MarshalText` are judged by what goes over the wire. A value that is not sent as a JSON string or `null` is refused with `myrasec.ErrInvalidCSPNoncePSKType`, which names its Go type. `myrasec.ValidateCSPNoncePSK` runs the same check on its own. The error never contains the PSK.
 
 The API also refuses, as an `*myrasec.APIError` with violations:
 
 - switching the replacement on where no PSK applies (`csp_nonce_psk`),
+- removing the PSK of the level itself (`""` or `nil`) while the replacement stays on there and no other level provides a PSK (`csp_nonce_psk`),
 - removing a domain or tag PSK that a subdomain with the replacement on still uses (`csp_nonce_psk`),
 - switching the replacement on for a subdomain that uses Caching 3.x (Brotli), on the subdomain itself or through the domain or a tag (`csp_nonce`),
 - any change of `csp_nonce` or `csp_nonce_psk` for a subdomain that still sets the nonce through a manual configuration (`csp_nonce`),

@@ -13,6 +13,18 @@ import (
 
 type testCSPNoncePSK string
 
+type testUppercasingCSPNoncePSK string
+
+func (p testUppercasingCSPNoncePSK) MarshalJSON() ([]byte, error) {
+	return json.Marshal(strings.ToUpper(string(p)))
+}
+
+type testLowercasingCSPNoncePSK string
+
+func (p testLowercasingCSPNoncePSK) MarshalText() ([]byte, error) {
+	return []byte(strings.ToLower(string(p))), nil
+}
+
 type cspNoncePSKVector struct {
 	Value  string `json:"value"`
 	Reason string `json:"reason"`
@@ -143,7 +155,8 @@ func TestUpdateSettingsCSPNonce(t *testing.T) {
 			name:     "PSK removed with an empty string",
 			settings: &Settings{CSPNoncePSK: StringPtr("")},
 			sent:     `{"csp_nonce_psk":""}`,
-			echoed:   `[[]]`,
+			echoed:   `[{"csp_nonce_psk":""}]`,
+			wantPSK:  StringPtr(""),
 		},
 		{
 			name:     "not set",
@@ -226,8 +239,8 @@ func TestUpdateSettingsPartialCSPNonce(t *testing.T) {
 		{
 			name:     "PSK removed with an empty string",
 			settings: map[string]any{"csp_nonce_psk": ""},
-			body:     `{"error":false,"violationList":[],"warningList":[],"data":[[]]}`,
-			want:     map[string]any{},
+			body:     `{"error":false,"violationList":[],"warningList":[],"data":[{"csp_nonce_psk":""}]}`,
+			want:     map[string]any{"csp_nonce_psk": ""},
 		},
 		{
 			name:     "PSK as a named string type",
@@ -242,6 +255,41 @@ func TestUpdateSettingsPartialCSPNonce(t *testing.T) {
 			sent:     map[string]any{"csp_nonce_psk": nil},
 			body:     `{"error":false,"violationList":[],"warningList":[],"data":[[]]}`,
 			want:     map[string]any{},
+		},
+		{
+			name:     "PSK as a **string",
+			settings: map[string]any{"csp_nonce_psk": new(StringPtr("!double-pointer-01!"))},
+			sent:     map[string]any{"csp_nonce_psk": "!double-pointer-01!"},
+			body:     `{"error":false,"violationList":[],"warningList":[],"data":[{"csp_nonce_psk":"!double-pointer-01!"}]}`,
+			want:     map[string]any{"csp_nonce_psk": "!double-pointer-01!"},
+		},
+		{
+			name:     "PSK as a json.RawMessage",
+			settings: map[string]any{"csp_nonce_psk": json.RawMessage(`"!raw-message-psk-01!"`)},
+			sent:     map[string]any{"csp_nonce_psk": "!raw-message-psk-01!"},
+			body:     `{"error":false,"violationList":[],"warningList":[],"data":[{"csp_nonce_psk":"!raw-message-psk-01!"}]}`,
+			want:     map[string]any{"csp_nonce_psk": "!raw-message-psk-01!"},
+		},
+		{
+			name:     "PSK back to inherit as a json.RawMessage null",
+			settings: map[string]any{"csp_nonce_psk": json.RawMessage(`null`)},
+			sent:     map[string]any{"csp_nonce_psk": nil},
+			body:     `{"error":false,"violationList":[],"warningList":[],"data":[[]]}`,
+			want:     map[string]any{},
+		},
+		{
+			name:     "PSK removed as a json.RawMessage empty string",
+			settings: map[string]any{"csp_nonce_psk": json.RawMessage(`""`)},
+			sent:     map[string]any{"csp_nonce_psk": ""},
+			body:     `{"error":false,"violationList":[],"warningList":[],"data":[{"csp_nonce_psk":""}]}`,
+			want:     map[string]any{"csp_nonce_psk": ""},
+		},
+		{
+			name:     "PSK whose MarshalText sends a valid value",
+			settings: map[string]any{"csp_nonce_psk": testLowercasingCSPNoncePSK("!Text-Marshaller-01!")},
+			sent:     map[string]any{"csp_nonce_psk": "!text-marshaller-01!"},
+			body:     `{"error":false,"violationList":[],"warningList":[],"data":[{"csp_nonce_psk":"!text-marshaller-01!"}]}`,
+			want:     map[string]any{"csp_nonce_psk": "!text-marshaller-01!"},
 		},
 	}
 
@@ -288,8 +336,8 @@ func TestUpdateSettingsPartialCSPNonce(t *testing.T) {
 			{name: "*string with a leading space", psk: StringPtr(" !my-psk-1234!")},
 			{name: "named string type with uppercase", psk: named},
 			{name: "pointer to a named string type with uppercase", psk: &named},
-			{name: "number", psk: float64(12345678)},
-			{name: "bool", psk: true},
+			{name: "json.RawMessage with uppercase", psk: json.RawMessage(`"!RAW-MESSAGE-01!"`)},
+			{name: "MarshalJSON that sends an invalid value", psk: testUppercasingCSPNoncePSK("!json-marshaller-01!")},
 		}
 		for _, tt := range invalid {
 			t.Run(update.name+"/invalid PSK "+tt.name, func(t *testing.T) {
@@ -298,6 +346,38 @@ func TestUpdateSettingsPartialCSPNonce(t *testing.T) {
 				_, err := update.call(api, map[string]any{"csp_nonce": true, "csp_nonce_psk": tt.psk})
 				if !errors.Is(err, ErrInvalidCSPNoncePSK) {
 					t.Fatalf("Expected ErrInvalidCSPNoncePSK, got %v", err)
+				}
+				if n := len(requests.all()); n != 0 {
+					t.Errorf("Expected no request, got %d", n)
+				}
+			})
+		}
+
+		wrongTypes := []struct {
+			name     string
+			psk      any
+			typeName string
+		}{
+			{name: "number", psk: float64(12345678), typeName: "float64"},
+			{name: "bool", psk: true, typeName: "bool"},
+			{name: "list", psk: []string{"!my-placeholder-123!"}, typeName: "[]string"},
+		}
+		for _, tt := range wrongTypes {
+			t.Run(update.name+"/wrong PSK type "+tt.name, func(t *testing.T) {
+				api, requests := newTestAPI(t, map[string]testResponse{})
+
+				_, err := update.call(api, map[string]any{"csp_nonce": true, "csp_nonce_psk": tt.psk})
+				if !errors.Is(err, ErrInvalidCSPNoncePSKType) {
+					t.Fatalf("Expected ErrInvalidCSPNoncePSKType, got %v", err)
+				}
+				if errors.Is(err, ErrInvalidCSPNoncePSK) {
+					t.Errorf("Expected a type error without the grammar error, got %v", err)
+				}
+				if !strings.Contains(err.Error(), tt.typeName) {
+					t.Errorf("Expected the error to name the type %s, got %v", tt.typeName, err)
+				}
+				if strings.Contains(err.Error(), "!my-placeholder-123!") {
+					t.Errorf("Expected the error not to contain the value, got %v", err)
 				}
 				if n := len(requests.all()); n != 0 {
 					t.Errorf("Expected no request, got %d", n)

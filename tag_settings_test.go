@@ -84,7 +84,7 @@ func TestListTagSettings(t *testing.T) {
 	}
 
 	if settings.CSPNoncePSK == nil || *settings.CSPNoncePSK != "!mein-platzhalter-123!" {
-		t.Errorf("Expected to get Setting with CSPNoncePSK [%s] but got %v", "!mein-platzhalter-123!", settings.CSPNoncePSK)
+		t.Errorf("Expected to get Setting with CSPNoncePSK [%s] but got %s", "!mein-platzhalter-123!", stringPtrStr(settings.CSPNoncePSK))
 	}
 
 	if settings.DisableForwardFor == nil || *settings.DisableForwardFor != true {
