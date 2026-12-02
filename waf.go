@@ -287,7 +287,9 @@ type WAFActionValues struct {
 	// RequiresValue tells for a custom key of an action whether a rule has to set a value
 	// with it. The outer key is the type of the action, the inner key the custom key. It
 	// only lists the actions where that depends on the custom key. An action without an
-	// entry is not free of a value: "score" and "origin_rate_limit" always need one.
+	// entry needs a value only when the action itself takes one. "score" and
+	// "origin_rate_limit" always do and are not listed here. "block", "allow", "log" and
+	// "verify_human" take none and are not listed either.
 	RequiresValue map[string]map[string]bool `json:"requiresValue" jsonschema:"Whether a custom key of an action needs a value: action type, then custom key. Read-only."`
 }
 

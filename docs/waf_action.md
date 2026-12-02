@@ -24,7 +24,7 @@ type WAFActionValues struct {
 | Field | Type | Description|
 |---|---|---|
 | `CustomKey` | map[string]map[string]string | The custom keys an action accepts. The outer key is the type of the action, the inner map holds each accepted custom key with its display label. An action without an entry takes a free custom key or none. |
-| `RequiresValue` | map[string]map[string]bool | Whether a rule has to set a value together with a custom key. The outer key is the type of the action, the inner key the custom key. It only lists the actions where that depends on the custom key. An action without an entry is not free of a value. |
+| `RequiresValue` | map[string]map[string]bool | Whether a rule has to set a value together with a custom key. The outer key is the type of the action, the inner key the custom key. It only lists the actions where that depends on the custom key. An action without an entry needs a value only when the table of the [action types](#action-types) says it takes one. `score` and `origin_rate_limit` always do and are not listed here. `block`, `allow`, `log` and `verify_human` take none and are not listed either. |
 
 ### Example
 ```go

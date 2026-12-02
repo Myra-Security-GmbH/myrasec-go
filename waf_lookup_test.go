@@ -189,3 +189,94 @@ func TestListWAFLookupsDenied(t *testing.T) {
 		})
 	}
 }
+
+// wafLookupCalls maps the operation of every WAF lookup to its route and to a call of the
+// function. A call reports whether the function returned a result next to the error.
+func wafLookupCalls() map[string]struct {
+	route string
+	call  func(api *API) (bool, error)
+} {
+	return map[string]struct {
+		route string
+		call  func(api *API) (bool, error)
+	}{
+		"listWAFConditionMatchingTypes": {
+			route: "GET /waf/conditions/matching-types",
+			call: func(api *API) (bool, error) {
+				matchingTypes, err := api.ListWAFConditionMatchingTypesContext(context.Background())
+
+				return matchingTypes != nil, err
+			},
+		},
+		"listWAFActionValues": {
+			route: "GET /waf/actions/values",
+			call: func(api *API) (bool, error) {
+				values, err := api.ListWAFActionValuesContext(context.Background())
+
+				return values != nil, err
+			},
+		},
+		"listWAFCountries": {
+			route: "GET /waf/countries",
+			call: func(api *API) (bool, error) {
+				countries, err := api.ListWAFCountriesContext(context.Background())
+
+				return countries != nil, err
+			},
+		},
+	}
+}
+
+// TestListWAFLookupsMissingOperation covers a client whose method table lacks the operation:
+// the lookup names the operation in its error and sends no request.
+func TestListWAFLookupsMissingOperation(t *testing.T) {
+	for operation, lookup := range wafLookupCalls() {
+		t.Run(operation, func(t *testing.T) {
+			api, requests := newTestAPI(t, map[string]testResponse{})
+			delete(api.methods, operation)
+
+			hasResult, err := lookup.call(api)
+
+			want := "passed action [" + operation + "] is not supported"
+			if err == nil || err.Error() != want {
+				t.Errorf("Expected the error %q, got %v", want, err)
+			}
+			if hasResult {
+				t.Error("Expected no result")
+			}
+			if count := len(requests.all()); count != 0 {
+				t.Errorf("Expected no request, got %d", count)
+			}
+		})
+	}
+}
+
+// TestListWAFLookupsUnexpectedResult covers a decoder that hands back a value of another
+// type than the lookup returns: it is reported as an error and not passed on.
+func TestListWAFLookupsUnexpectedResult(t *testing.T) {
+	for operation, lookup := range wafLookupCalls() {
+		t.Run(operation, func(t *testing.T) {
+			api, requests := newTestAPI(t, map[string]testResponse{
+				lookup.route: {Status: http.StatusOK, Body: `{}`},
+			})
+
+			definition := api.methods[operation]
+			definition.ResponseDecodeFunc = func(*http.Response, APIMethod) (any, error) {
+				return 42, nil
+			}
+			api.methods[operation] = definition
+
+			hasResult, err := lookup.call(api)
+
+			if want := "unexpected result type int"; err == nil || err.Error() != want {
+				t.Errorf("Expected the error %q, got %v", want, err)
+			}
+			if hasResult {
+				t.Error("Expected no result")
+			}
+			if count := len(requests.all()); count != 1 {
+				t.Errorf("Expected the decoder to run for one request, got %d", count)
+			}
+		})
+	}
+}

@@ -50,6 +50,25 @@ func TestGetWaitingRoomFeatureDisabled(t *testing.T) {
 	}
 }
 
+// TestGetWaitingRoomFeatureVisibleNotEnabled covers an organization that has the product
+// but not the active feature. The two flags differ here, so a decoder that mixes them up
+// does not pass.
+func TestGetWaitingRoomFeatureVisibleNotEnabled(t *testing.T) {
+	api, _ := newTestAPI(t, map[string]testResponse{
+		"GET /waiting-rooms/feature": {Status: http.StatusOK, Body: `{"visible": true, "enabled": false, "limit": 0, "numberOfRooms": 1}`},
+	})
+
+	feature, err := api.GetWaitingRoomFeatureContext(context.Background())
+	if err != nil {
+		t.Fatalf("Expected no error, got %v", err)
+	}
+
+	want := WaitingRoomFeature{Visible: true, Enabled: false, Limit: 0, NumberOfRooms: 1}
+	if *feature != want {
+		t.Errorf("Expected the feature %+v, got %+v", want, *feature)
+	}
+}
+
 // TestGetWaitingRoomFeatureUnexpectedBody covers answers that are not the expected object:
 // each is reported as an error and not returned as a feature with zero values.
 func TestGetWaitingRoomFeatureUnexpectedBody(t *testing.T) {
@@ -91,5 +110,51 @@ func TestGetWaitingRoomFeatureDenied(t *testing.T) {
 	}
 	if feature != nil {
 		t.Errorf("Expected no feature, got %+v", feature)
+	}
+}
+
+// TestGetWaitingRoomFeatureMissingOperation covers a client whose method table lacks the
+// operation: the call names the operation in its error and sends no request.
+func TestGetWaitingRoomFeatureMissingOperation(t *testing.T) {
+	api, requests := newTestAPI(t, map[string]testResponse{})
+	delete(api.methods, "getWaitingRoomFeature")
+
+	feature, err := api.GetWaitingRoomFeatureContext(context.Background())
+
+	want := "passed action [getWaitingRoomFeature] is not supported"
+	if err == nil || err.Error() != want {
+		t.Errorf("Expected the error %q, got %v", want, err)
+	}
+	if feature != nil {
+		t.Errorf("Expected no feature, got %+v", feature)
+	}
+	if count := len(requests.all()); count != 0 {
+		t.Errorf("Expected no request, got %d", count)
+	}
+}
+
+// TestGetWaitingRoomFeatureUnexpectedResult covers a decoder that hands back a value of
+// another type than the feature: it is reported as an error and not passed on.
+func TestGetWaitingRoomFeatureUnexpectedResult(t *testing.T) {
+	api, requests := newTestAPI(t, map[string]testResponse{
+		"GET /waiting-rooms/feature": {Status: http.StatusOK, Body: `{}`},
+	})
+
+	definition := api.methods["getWaitingRoomFeature"]
+	definition.ResponseDecodeFunc = func(*http.Response, APIMethod) (any, error) {
+		return 42, nil
+	}
+	api.methods["getWaitingRoomFeature"] = definition
+
+	feature, err := api.GetWaitingRoomFeatureContext(context.Background())
+
+	if want := "unexpected result type int"; err == nil || err.Error() != want {
+		t.Errorf("Expected the error %q, got %v", want, err)
+	}
+	if feature != nil {
+		t.Errorf("Expected no feature, got %+v", feature)
+	}
+	if count := len(requests.all()); count != 1 {
+		t.Errorf("Expected the decoder to run for one request, got %d", count)
 	}
 }
