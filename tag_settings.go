@@ -103,6 +103,10 @@ func (api *API) UpdateTagSettingsContext(ctx context.Context, settings *Settings
 		return nil, fmt.Errorf("passed action [%s] is not supported", "updateTagSettings")
 	}
 
+	if err := settings.validateCSPNoncePSK(); err != nil {
+		return nil, err
+	}
+
 	definition := api.methods["updateTagSettings"]
 	definition.Action = fmt.Sprintf(definition.Action, tagId)
 
@@ -130,10 +134,15 @@ func (api *API) UpdateTagSettingsPartialContext(ctx context.Context, settings ma
 		return nil, fmt.Errorf("passed action [%s] is not supported", "updateTagSettingsPartial")
 	}
 
+	body, err := encodePartialSettings(settings)
+	if err != nil {
+		return nil, err
+	}
+
 	definition := api.methods["updateTagSettingsPartial"]
 	definition.Action = fmt.Sprintf(definition.Action, tagId)
 
-	result, err := api.call(ctx, definition, settings)
+	result, err := api.call(ctx, definition, body)
 	if err != nil {
 		return nil, err
 	}
