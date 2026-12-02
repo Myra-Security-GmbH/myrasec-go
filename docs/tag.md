@@ -10,6 +10,7 @@ type Tag struct {
     Assignments  []TagAssignment `json:"assignments"`
     Sort         int              `json:"sort,omitempty"`
     Global       bool             `json:"global,omitempty"`
+    Comment      string           `json:"comment,omitempty"`
 }
 ```
 | Field | Type | Description|
@@ -18,10 +19,11 @@ type Tag struct {
 | `Created` | *types.DateTime | Created is a date type attribute with an `ISO 8601` format. Created will be created by the server after creating a new Tag object. This value is informational so it is not necessary to add this attribute to any API call. |
 | `Modified` | *types.DateTime | Identifies the version of the object. To ensure that you are updating the most recent version and not overwriting other changes, you always have to add modified for updates and deletes. This value is always a date type with an `ISO 8601` format. |
 | `Name` | string | Identifies the tag by its name. |
-| `Type` | string | Defines the type of the tag and must be one of `CONFIG`, `WAF`, `CACHE`, `RATE_LIMIT`, `INFORMATION`. |
+| `Type` | string | Defines the type of the tag and must be one of `CONFIG`, `WAF`, `CACHE`, `INFORMATION`. |
 | `Assignments` | []TagAssignment | List of domains/subdomains assigned to this tag. |
 | `Sort` | int | Defines the order in which `WAF` tags are processed. |
 | `Global` | bool | Identify "global" tags. **Note:** It is not possible to edit a global tags. It is only possible to assign (sub)domains to a global tag. |
+| `Comment` | string | A free text note on the tag. The API writes it on create and on every update: an update without it removes the stored comment. Read the tag, change it and send it back to keep it. |
 
 ```go
 type TagAssignment struct {
@@ -83,6 +85,32 @@ It is possible to pass a map of parameters (`map[string]string`) to the `ListTag
 | `search` | Filter by the specified search query | null |
 | `page` | Specify the page of the result | 1 |
 | `pageSize` | Specify the amount of results in the response | 50 |
+
+## List by subdomain
+This listing operation returns the tags that are assigned to one subdomain. The list holds only the tags the user may read: a user who may read some tag types gets the tags of those types, a user without the permission to read tags gets an empty list and no error.
+
+### Example
+```go
+tags, err := api.ListTagsBySubDomainNameContext(ctx, "www.example.com", map[string]string{"type": "WAF"})
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+Pass `ALL-<domainId>` as the name, for example `ALL-1234`, to get the tags that are assigned to a whole domain.
+
+| name | description | default |
+|---|---|---|
+| `type` | Only tags of this type: `CONFIG`, `WAF`, `CACHE` or `INFORMATION` | all types |
+| `search` | Filter by the specified search query | null |
+| `page` | Specify the page of the result | 1 |
+| `pageSize` | Specify the amount of results in the response | 50 |
+| `global` | Set it to `true` to get the predefined global tags that are assigned instead of the tags of the organization | not set |
+
+- The list holds the tags that are assigned to the subdomain itself. Tags the subdomain inherits from its domain are not part of it: list them with `ALL-<domainId>`.
+- The tags of the list come without their assignments, `Assignments` is empty. `GetTagContext` returns a tag with its assignments.
+- The API reads every value of `global` except `0` and an empty one as true, `false` too. Leave the parameter out for the tags of the organization.
+- A name that only consists of digits is not a subdomain name. The API reads it as the ID of a tag, so the function returns an error and sends no request. The same applies to an empty name.
 
 ## Read
 The read operation returns a single Tag by it's ID

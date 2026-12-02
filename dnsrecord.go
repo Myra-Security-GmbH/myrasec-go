@@ -43,6 +43,24 @@ func getDNSRecordMethods() map[string]APIMethod {
 			Method: http.MethodDelete,
 			Result: DNSRecord{},
 		},
+		"listDNSRecordsForSubdomain": {
+			Name:   "listDNSRecordsForSubdomain",
+			Action: "domain/%d/vhost/%d/dns-records",
+			Method: http.MethodGet,
+			Result: []DNSRecord{},
+		},
+		"listLoadBalancing": {
+			Name:   "listLoadBalancing",
+			Action: "domain/%d/load-balancing",
+			Method: http.MethodGet,
+			Result: []DNSRecord{},
+		},
+		"updateDNSRecordLoadBalancing": {
+			Name:   "updateDNSRecordLoadBalancing",
+			Action: "domain/%d/dns-records/%d/load-balancing",
+			Method: http.MethodPut,
+			Result: DNSRecord{},
+		},
 	}
 }
 
@@ -95,6 +113,13 @@ type DNSRecord struct {
 	// Enabled determines if the DNS record is active in the zone.
 	Enabled bool `json:"enabled" jsonschema:"Determines whether this DNS record is enabled (published) or disabled."`
 
+	// Paused indicates if the subdomain of the record is paused.
+	// It reflects the stored value for A, AAAA and CNAME records only, other record types
+	// always read false. An update of such a record mirrors the value onto every other A, AAAA
+	// and CNAME record with the same name. A write without the attribute sets it to false, so
+	// keep the value that was read when updating a record.
+	Paused bool `json:"paused,omitempty" jsonschema:"If true, the subdomain of the record is paused. Reflects the stored value for A, AAAA and CNAME records only, other record types always read false. An update mirrors the value onto every other A, AAAA and CNAME record with the same name. A write without the attribute sets it to false."`
+
 	// TTL (Time To Live) defines the cache duration in seconds for DNS resolvers.
 	TTL int `json:"ttl" jsonschema:"The Time To Live (TTL) in seconds. Controls how long DNS resolvers cache this record."`
 
@@ -125,6 +150,20 @@ type DNSRecord struct {
 	// Endpoints lists the Myra IP addresses serving this record, keyed by IP version ("ipv4"/"ipv6").
 	// This is a read-only, server-generated value returned for A, AAAA and CNAME records.
 	Endpoints DNSRecordEndpoints `json:"endpoints,omitempty" jsonschema:"The Myra IP addresses serving this record, keyed by IP version ('ipv4'/'ipv6'). Read-only, server-generated; returned for A, AAAA and CNAME records."`
+
+	// VHostID is the ID of the subdomain the record belongs to.
+	// This is a read-only, server-generated value.
+	VHostID int `json:"vhostId,omitempty" jsonschema:"The ID of the subdomain (VHost) the record belongs to. This is a read-only, server-generated value."`
+
+	// ServiceType is the type of the service behind the record: 1 (HTTP), 2 (MAIL), 3 (OTHER).
+	// This is a read-only value the API derives from the record type.
+	ServiceType int `json:"serviceType,omitempty" jsonschema:"The type of the service behind the record: 1 (HTTP, for A, AAAA and CNAME records), 2 (MAIL, for MX records), 3 (OTHER). This is a read-only value derived from the record type."`
+
+	// SSLCertTemplate is the host name of a subdomain of the same domain that has an SSL
+	// certificate. The API assigns that certificate to the subdomain of this record.
+	// It is only used on create and update, only takes effect while the subdomain has no
+	// certificate assigned yet and is never returned by the API.
+	SSLCertTemplate string `json:"sslCertTemplate,omitempty" jsonschema:"Write-only: the host name of a subdomain of the same domain that has an SSL certificate (e.g., 'www.example.com'). The API assigns that certificate to the subdomain of this record. Only takes effect while the subdomain has no certificate assigned yet. Omit it if no certificate should be assigned. Never returned by the API."`
 
 	// UpstreamOptions configures load balancing behavior for the origin.
 	UpstreamOptions *UpstreamOptions `json:"upstreamOptions,omitempty" jsonschema:"Configuration for load balancing and origin behavior (failover, weights) for this record."`
@@ -339,4 +378,100 @@ func (api *API) DeleteDNSRecordContext(ctx context.Context, record *DNSRecord, d
 // Deprecated: use DeleteDNSRecordContext.
 func (api *API) DeleteDNSRecord(record *DNSRecord, domainId int) (*DNSRecord, error) {
 	return api.DeleteDNSRecordContext(context.Background(), record, domainId)
+}
+
+// ListDNSRecordsForSubdomainContext returns the DNS records of one subdomain of a domain.
+// The subdomain is identified by its ID (VHost.ID).
+//
+// Supported parameters are recordTypes (comma separated list of record types) and
+// activeOnly. The API returns all records in one answer: page and pageSize have no effect.
+func (api *API) ListDNSRecordsForSubdomainContext(ctx context.Context, domainId int, subDomainId int, params map[string]string) ([]DNSRecord, error) {
+	if _, ok := api.methods["listDNSRecordsForSubdomain"]; !ok {
+		return nil, fmt.Errorf("passed action [%s] is not supported", "listDNSRecordsForSubdomain")
+	}
+
+	definition := api.methods["listDNSRecordsForSubdomain"]
+	definition.Action = fmt.Sprintf(definition.Action, domainId, subDomainId)
+
+	result, err := api.call(ctx, definition, params)
+	if err != nil {
+		return nil, err
+	}
+
+	res, ok := result.(*[]DNSRecord)
+	if !ok {
+		return nil, fmt.Errorf("unexpected result type %T", result)
+	}
+	return *res, nil
+}
+
+// ListLoadBalancingContext returns the DNS records of a domain together with their load
+// balancing options (DNSRecord.UpstreamOptions). Unlike ListDNSRecordsContext it also returns
+// the records the user may only read for load balancing.
+//
+// The list holds the records of all types and every record comes with an options object.
+// Only A, AAAA and CNAME records can have load balancing options: options with the ID 0
+// stand for a record of another type or for a record whose options were never saved. Pass
+// the parameter recordTypes to restrict the list. Further supported parameters are search,
+// activeOnly, page and pageSize.
+func (api *API) ListLoadBalancingContext(ctx context.Context, domainId int, params map[string]string) ([]DNSRecord, error) {
+	if _, ok := api.methods["listLoadBalancing"]; !ok {
+		return nil, fmt.Errorf("passed action [%s] is not supported", "listLoadBalancing")
+	}
+
+	definition := api.methods["listLoadBalancing"]
+	definition.Action = fmt.Sprintf(definition.Action, domainId)
+
+	result, err := api.call(ctx, definition, params)
+	if err != nil {
+		return nil, err
+	}
+
+	res, ok := result.(*[]DNSRecord)
+	if !ok {
+		return nil, fmt.Errorf("unexpected result type %T", result)
+	}
+	return *res, nil
+}
+
+// UpdateDNSRecordLoadBalancingContext changes the load balancing options of the DNS record
+// with the given identifier and returns the updated record. Nothing else of the record is
+// changed. The permission to edit the load balancing of the record is enough for it, the
+// permission to edit the record itself is not required.
+//
+// The API only accepts it for A, AAAA and CNAME records. Pass the options the record was read
+// with and change the values: the API finds the stored options by ID and refuses the update
+// when Modified does not match them. All values are written, so set Weight (at least 1),
+// MaxFails and FailTimeout too when only Backup or Down change.
+//
+// Options with the ID 0 are sent without an ID and are stored as new options. That is only
+// meant for a record that has none yet, which is a record that was read with the ID 0.
+func (api *API) UpdateDNSRecordLoadBalancingContext(ctx context.Context, options *UpstreamOptions, domainId int, recordId int) (*DNSRecord, error) {
+	if _, ok := api.methods["updateDNSRecordLoadBalancing"]; !ok {
+		return nil, fmt.Errorf("passed action [%s] is not supported", "updateDNSRecordLoadBalancing")
+	}
+
+	if options == nil {
+		return nil, fmt.Errorf("missing load balancing options for DNS record [%d]", recordId)
+	}
+
+	definition := api.methods["updateDNSRecordLoadBalancing"]
+	definition.Action = fmt.Sprintf(definition.Action, domainId, recordId)
+
+	// The API reads the options from the upstreamOptions attribute of a DNS record object
+	// and ignores every other attribute of it.
+	payload := struct {
+		UpstreamOptions *UpstreamOptions `json:"upstreamOptions"`
+	}{UpstreamOptions: options}
+
+	result, err := api.call(ctx, definition, payload)
+	if err != nil {
+		return nil, err
+	}
+
+	res, ok := result.(*DNSRecord)
+	if !ok {
+		return nil, fmt.Errorf("unexpected result type %T", result)
+	}
+	return res, nil
 }

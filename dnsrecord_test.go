@@ -293,3 +293,110 @@ func TestDNSRecordEndpointsMarshalJSON(t *testing.T) {
 		t.Errorf("Expected payload to contain the endpoints attribute but got [%s]", string(payload))
 	}
 }
+
+// TestDNSRecordPausedSurvivesAnUpdate reads a paused record and writes it back. The API sets
+// a record to not paused when a write leaves the attribute out, so the value that was read
+// has to be part of the update.
+func TestDNSRecordPausedSurvivesAnUpdate(t *testing.T) {
+	record := `{"id": 5, "modified": "2026-01-02T03:04:05+0100", "name": "www.example.com.", "value": "192.0.2.10", "ttl": 300, "recordType": "A", "active": true, "enabled": true, "paused": true, "vhostId": 12, "serviceType": 1}`
+	api, requests := newTestAPI(t, map[string]testResponse{
+		"GET /domain/1/dns-records/5": {Status: http.StatusOK, Body: `{"error": false, "pageSize": 10, "page": 1, "count": 1, "data": [` + record + `]}`},
+		"PUT /domain/1/dns-records/5": {Status: http.StatusOK, Body: `{"error": false, "violationList": [], "warningList": [], "data": [` + record + `]}`},
+	})
+
+	rec, err := api.GetDNSRecordContext(context.Background(), 1, 5)
+	if err != nil {
+		t.Fatalf("Expected not to get an error but got [%s]", err.Error())
+	}
+	if !rec.Paused {
+		t.Errorf("Expected to get DNS record with Paused [%t] but got [%t]", true, rec.Paused)
+	}
+	if rec.VHostID != 12 {
+		t.Errorf("Expected to get DNS record with VHostID [%d] but got [%d]", 12, rec.VHostID)
+	}
+	if rec.ServiceType != 1 {
+		t.Errorf("Expected to get DNS record with ServiceType [%d] but got [%d]", 1, rec.ServiceType)
+	}
+	if rec.SSLCertTemplate != "" {
+		t.Errorf("Expected an empty SSLCertTemplate but got [%s]", rec.SSLCertTemplate)
+	}
+
+	rec.Comment = "changed"
+	updated, err := api.UpdateDNSRecordContext(context.Background(), rec, 1)
+	if err != nil {
+		t.Fatalf("Expected not to get an error but got [%s]", err.Error())
+	}
+	if !updated.Paused {
+		t.Errorf("Expected the updated DNS record with Paused [%t] but got [%t]", true, updated.Paused)
+	}
+
+	var sent map[string]any
+	if err := json.Unmarshal(requests.last(t).Body, &sent); err != nil {
+		t.Fatalf("Unexpected request body: %v", err)
+	}
+	if paused, ok := sent["paused"].(bool); !ok || !paused {
+		t.Errorf("Expected the update to send paused [%t] but got [%v]", true, sent["paused"])
+	}
+	if _, ok := sent["sslCertTemplate"]; ok {
+		t.Errorf("Expected an empty SSLCertTemplate to be omitted but got [%v]", sent["sslCertTemplate"])
+	}
+}
+
+// TestDNSRecordNewAttributesOmittedWhenUnset makes sure that a record that does not use the
+// attributes is sent exactly as before.
+func TestDNSRecordNewAttributesOmittedWhenUnset(t *testing.T) {
+	out, err := json.Marshal(DNSRecord{Name: "www.example.com.", Value: "192.0.2.10", TTL: 300, RecordType: "A", Active: true, Enabled: true})
+	if err != nil {
+		t.Fatalf("Expected not to get an error but got [%s]", err.Error())
+	}
+
+	for _, attribute := range []string{"paused", "vhostId", "serviceType", "sslCertTemplate"} {
+		if strings.Contains(string(out), `"`+attribute+`"`) {
+			t.Errorf("Expected an unset [%s] to be omitted but got [%s]", attribute, string(out))
+		}
+	}
+}
+
+// TestCreateDNSRecordWithSSLCertTemplate checks that the certificate template is sent on
+// create. The API uses it to assign a certificate and does not return it.
+func TestCreateDNSRecordWithSSLCertTemplate(t *testing.T) {
+	api, requests := newTestAPI(t, map[string]testResponse{
+		"POST /domain/1/dns-records": {Status: http.StatusOK, Body: `{"error": false, "violationList": [], "warningList": [], "data": [
+			{"id": 6, "name": "shop.example.com.", "value": "192.0.2.10", "ttl": 300, "recordType": "A", "active": true, "enabled": true, "paused": false, "vhostId": 13, "serviceType": 1}
+		]}`},
+	})
+
+	rec, err := api.CreateDNSRecordContext(context.Background(), &DNSRecord{
+		Name:            "shop.example.com.",
+		Value:           "192.0.2.10",
+		TTL:             300,
+		RecordType:      "A",
+		Active:          true,
+		Enabled:         true,
+		SSLCertTemplate: "www.example.com",
+	}, 1)
+	if err != nil {
+		t.Fatalf("Expected not to get an error but got [%s]", err.Error())
+	}
+
+	var sent map[string]any
+	if err := json.Unmarshal(requests.last(t).Body, &sent); err != nil {
+		t.Fatalf("Unexpected request body: %v", err)
+	}
+	if sent["sslCertTemplate"] != "www.example.com" {
+		t.Errorf("Expected the create to send sslCertTemplate [%s] but got [%v]", "www.example.com", sent["sslCertTemplate"])
+	}
+	if _, ok := sent["paused"]; ok {
+		t.Errorf("Expected an unset paused to be omitted but got [%v]", sent["paused"])
+	}
+
+	if rec.SSLCertTemplate != "" {
+		t.Errorf("Expected an empty SSLCertTemplate in the answer but got [%s]", rec.SSLCertTemplate)
+	}
+	if rec.Paused {
+		t.Errorf("Expected to get DNS record with Paused [%t] but got [%t]", false, rec.Paused)
+	}
+	if rec.VHostID != 13 {
+		t.Errorf("Expected to get DNS record with VHostID [%d] but got [%d]", 13, rec.VHostID)
+	}
+}

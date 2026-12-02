@@ -13,6 +13,7 @@ type Maintenance struct {
 	Content     string          `json:"content"`
 	ContentFrom string          `json:"contentFrom,omitempty"`
     FQDN        string          `json:"fqdn"`
+	VHostID     int             `json:"vhostId,omitempty"`
 }
 ```
 
@@ -27,6 +28,7 @@ type Maintenance struct {
 | `Content` | string | HTML content to show as maintenance page. Please note that it is not possible to include resources from the domain you have set to maintenance mode. If your maintenance page contains images use a different domain or use inline base64 encoded images. |
 | `ContentFrom` | string | This property can be used instead of the property content to reference an existing maintenance page’s content. Instead of sending the actual content, specify a valid FQDN here. This will copy the content from the referenced maintenance page to the newly created. |
 | `FQDN` | string | Shows a FQDN (fully qualified domain name) for a maintenance. This attribute shows the domain to handle maintenance for. |
+| `VHostID` | int | The ID of the subdomain (VHost) the maintenance belongs to. Read-only, the API ignores it on writes. |
 
 
 ## Create

@@ -2,15 +2,16 @@
 
 ```go
 type UserGroup struct {
-    ID           int             `json:"id,omitempty"`
-    Created      *types.DateTime `json:"created,omitempty"`
-    Modified     *types.DateTime `json:"modified,omitempty"`
-    Name         string          `json:"name,omitempty"`
-    Parent       int             `json:"parent,omitempty"`
-    Children     []UserGroup     `json:"children,omitempty"`
-    Roles        []string        `json:"roles,omitempty"`
-    MembersCount int             `json:"membersCount,omitempty"`
-    Type         string          `json:"type,omitempty"`
+    ID             int             `json:"id,omitempty"`
+    Created        *types.DateTime `json:"created,omitempty"`
+    Modified       *types.DateTime `json:"modified,omitempty"`
+    Name           string          `json:"name,omitempty"`
+    Parent         int             `json:"parent,omitempty"`
+    Children       []UserGroup     `json:"children,omitempty"`
+    Roles          []string        `json:"roles,omitempty"`
+    MembersCount   int             `json:"membersCount,omitempty"`
+    Type           string          `json:"type,omitempty"`
+    OrganizationID int             `json:"organizationId,omitempty"`
 }
 ```
 | Field | Type | Description|
@@ -24,6 +25,7 @@ type UserGroup struct {
 | `Roles` | []string | The role identifiers the requesting user holds on this group. Read-only. |
 | `MembersCount` | int | The number of users currently assigned to this group. Read-only. |
 | `Type` | string | Distinguishes between a regular user group and an agent group. Allowed values: `USER`, `AGENT`. Defaults to `USER` on creation when omitted. |
+| `OrganizationID` | int | The ID of the organization the group belongs to. Read-only, the API ignores it on writes. |
 
 ```go
 type GroupRole struct {

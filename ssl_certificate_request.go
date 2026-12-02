@@ -59,6 +59,19 @@ const (
 	SSLCertificateRequestFailureReasonCertLoadFailed   = "CERT_LOAD_FAILED"
 )
 
+// Causes of a failed managed certificate request at the certificate provider, see
+// SSLCertificateRequest.ProviderErrorCode. The customer resolves the first four, in the
+// account at the provider or in the stored credentials: CustomerActionable is true for them.
+const (
+	SSLCertificateRequestProviderErrorDomainNotAuthorized = "PROVIDER_DOMAIN_NOT_AUTHORIZED"
+	SSLCertificateRequestProviderErrorApprovalPending     = "PROVIDER_APPROVAL_PENDING"
+	SSLCertificateRequestProviderErrorCredentialsInvalid  = "PROVIDER_CREDENTIALS_INVALID" //nolint:gosec // G101: the name matches, the value is an error code, not a credential
+	SSLCertificateRequestProviderErrorEndpointInvalid     = "PROVIDER_ENDPOINT_INVALID"
+	SSLCertificateRequestProviderErrorRateLimited         = "PROVIDER_RATE_LIMITED"
+	SSLCertificateRequestProviderErrorConfigurationError  = "PROVIDER_CONFIGURATION_ERROR"
+	SSLCertificateRequestProviderErrorRejected            = "PROVIDER_REJECTED"
+)
+
 // getSSLCertificateRequestMethods returns managed certificate request related API calls
 func getSSLCertificateRequestMethods() map[string]APIMethod {
 	return map[string]APIMethod{
@@ -146,9 +159,19 @@ type SSLCertificateRequest struct {
 	// Valid values: 'VALIDATION_FAILED', 'VALIDATION_ERROR', 'ORDER_FAILED', 'CNAME_TIMEOUT', 'CERT_LOAD_FAILED'. Read-only.
 	FailureReason string `json:"failureReason,omitempty" jsonschema:"The reason code when the status is 'FAILED'. Valid values: 'VALIDATION_FAILED', 'VALIDATION_ERROR', 'ORDER_FAILED', 'CNAME_TIMEOUT', 'CERT_LOAD_FAILED'. Read-only."`
 
-	// CustomerActionable is true when the FailureReason is one the customer can resolve
-	// themselves (a DNS or CNAME issue) rather than a Myra or CA-side failure. Read-only.
-	CustomerActionable bool `json:"customerActionable,omitempty" jsonschema:"True if the failure reason is a DNS or CNAME issue the customer can resolve. Read-only."`
+	// CustomerActionable is true when the customer can resolve the failure themselves: the
+	// FailureReason is a DNS or CNAME issue or the ProviderErrorCode is one the customer
+	// resolves at the certificate provider. False for a Myra or CA-side failure. Read-only.
+	CustomerActionable bool `json:"customerActionable,omitempty" jsonschema:"True if the customer can resolve the failure: a DNS or CNAME issue or a provider error the customer resolves at the certificate provider. Read-only."`
+
+	// ProviderErrorCode names the cause of the failure at the certificate provider, one of
+	// the SSLCertificateRequestProviderError constants. Empty when the failure has no cause
+	// at the provider. Read-only.
+	ProviderErrorCode string `json:"providerErrorCode,omitempty" jsonschema:"The cause of the failure at the certificate provider. Possible values: 'PROVIDER_DOMAIN_NOT_AUTHORIZED', 'PROVIDER_APPROVAL_PENDING', 'PROVIDER_CREDENTIALS_INVALID', 'PROVIDER_ENDPOINT_INVALID', 'PROVIDER_RATE_LIMITED', 'PROVIDER_CONFIGURATION_ERROR', 'PROVIDER_REJECTED'. Empty when the failure has no cause at the provider. Read-only."`
+
+	// ProviderErrorDetail is the message of the certificate provider for the failure, up to
+	// 500 characters. Read-only.
+	ProviderErrorDetail string `json:"providerErrorDetail,omitempty" jsonschema:"The message of the certificate provider for the failure, up to 500 characters. Read-only."`
 
 	// SubjectAlternativeNames lists the names the certificate has to cover.
 	// Every name must resolve to a domain registered in the Myra system. Adding a name
