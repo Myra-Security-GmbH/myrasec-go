@@ -89,25 +89,27 @@ type Response struct {
 }
 
 // Violation defines a violation VO, returned by the MYRA API.
-// Code is set on the validation errors of many endpoints, not only the SSL certificate upload
-// (for example DOMAIN_NAME_REQUIRED when a domain is created without a name). Translations and
-// Parameters are mostly set by the SSL certificate upload. Each field is empty when the API sent none.
+// Code identifies the kind of violation independent of the language of the message. It is set
+// on the validation errors of many endpoints, not only the SSL certificate upload (for example
+// DOMAIN_NAME_REQUIRED when a domain is created without a name), and the API attaches the
+// Translations of the message to such coded violations as well. Parameters are mostly set by the
+// SSL certificate upload. Each field is empty when the API sent none.
 type Violation struct {
-	Path         string            `json:"propertyPath,omitempty"`
-	Message      string            `json:"message,omitempty"`
-	Code         string            `json:"code,omitempty"`
-	Translations map[string]string `json:"translations,omitempty"`
-	Parameters   map[string]any    `json:"parameters,omitempty"`
+	Path         string                             `json:"propertyPath,omitempty"`
+	Message      string                             `json:"message,omitempty"`
+	Code         string                             `json:"code,omitempty"`
+	Translations map[string]string                  `json:"translations,omitempty"`
+	Parameters   SSLCertificateValidationParameters `json:"parameters,omitempty"`
 }
 
 // Warning defines a warning VO, returned by the MYRA API next to a successful result.
 // It carries the same fields as a Violation; a warning never fails the request.
 type Warning struct {
-	Path         string            `json:"propertyPath,omitempty"`
-	Message      string            `json:"message,omitempty"`
-	Code         string            `json:"code,omitempty"`
-	Translations map[string]string `json:"translations,omitempty"`
-	Parameters   map[string]any    `json:"parameters,omitempty"`
+	Path         string                             `json:"propertyPath,omitempty"`
+	Message      string                             `json:"message,omitempty"`
+	Code         string                             `json:"code,omitempty"`
+	Translations map[string]string                  `json:"translations,omitempty"`
+	Parameters   SSLCertificateValidationParameters `json:"parameters,omitempty"`
 }
 
 // APIError is returned when the MYRA API rejects a request, either with a non-successful

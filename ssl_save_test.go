@@ -2,7 +2,9 @@ package myrasec
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"testing"
 )
@@ -163,5 +165,132 @@ func TestCreateSSLCertificateRejectedKeepsCodeFieldAndParameters(t *testing.T) {
 		"intermediates[0].cert: Intermediate certificate 1 was not issued with the expected key. [INTERMEDIATE_WRONG_KEY]\n"
 	if err.Error() != expected {
 		t.Errorf("Expected error message [%s] but got [%s]", expected, err.Error())
+	}
+}
+
+func TestUpdateSSLCertificateRejectedKeepsViolationsAndWarnings(t *testing.T) {
+	api, requests := newTestAPI(t, map[string]testResponse{
+		"PUT /domain/1/certificates/5": {Status: http.StatusBadRequest, Body: sslCertificateRejectedBody},
+	})
+
+	saved, warnings, err := api.UpdateSSLCertificateWithWarningsContext(context.Background(), newSSLCertificateFixture(), 1)
+	if saved != nil || warnings != nil {
+		t.Errorf("Expected no certificate and no warnings but got [%v] and [%v]", saved, warnings)
+	}
+
+	if requests.last(t).Method != http.MethodPut {
+		t.Errorf("Expected a PUT but got [%s]", requests.last(t).Method)
+	}
+
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("Expected an *APIError but got %T", err)
+	}
+
+	if apiErr.StatusCode != http.StatusBadRequest || len(apiErr.Violations) != 2 || len(apiErr.Warnings) != 1 {
+		t.Fatalf("Expected status 400 with two violations and one warning but got [%+v]", apiErr)
+	}
+
+	if apiErr.Violations[0].Code != "LEAF_EXPIRED" || apiErr.Warnings[0].Code != "CHAIN_INTERMEDIATE_MISSING" {
+		t.Errorf("Expected LEAF_EXPIRED and CHAIN_INTERMEDIATE_MISSING but got [%s] and [%s]", apiErr.Violations[0].Code, apiErr.Warnings[0].Code)
+	}
+}
+
+func TestSaveSSLCertificateErrorEnvelopeWithSuccessStatus(t *testing.T) {
+	api, _ := newTestAPI(t, map[string]testResponse{
+		"POST /domain/1/certificates": {Status: http.StatusOK, Body: sslCertificateRejectedBody},
+	})
+
+	saved, warnings, err := api.CreateSSLCertificateWithWarningsContext(context.Background(), newSSLCertificateFixture(), 1)
+	if saved != nil || warnings != nil {
+		t.Errorf("Expected no certificate and no warnings but got [%v] and [%v]", saved, warnings)
+	}
+
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("Expected an *APIError but got %T", err)
+	}
+
+	if apiErr.StatusCode != http.StatusOK || len(apiErr.Violations) != 2 {
+		t.Fatalf("Expected status 200 with two violations but got [%+v]", apiErr)
+	}
+
+	if apiErr.Violations[1].Parameters["index"] != float64(0) || apiErr.Violations[0].Translations["de"] != "Das Zertifikat ist abgelaufen." {
+		t.Errorf("Expected the parameters and translations of the violations but got [%+v] and [%+v]", apiErr.Violations[1], apiErr.Violations[0])
+	}
+
+	if len(apiErr.Warnings) != 1 || apiErr.Warnings[0].Code != "CHAIN_INTERMEDIATE_MISSING" {
+		t.Errorf("Expected the missing intermediate warning but got [%v]", apiErr.Warnings)
+	}
+
+	expected := "cert: The certificate has expired. [LEAF_EXPIRED]\n" +
+		"intermediates[0].cert: Intermediate certificate 1 was not issued with the expected key. [INTERMEDIATE_WRONG_KEY]\n"
+	if err.Error() != expected {
+		t.Errorf("Expected error message [%s] but got [%s]", expected, err.Error())
+	}
+}
+
+func TestSaveSSLCertificateUndecodableResponses(t *testing.T) {
+	tests := []struct {
+		name     string
+		body     string
+		original func(error) bool
+	}{
+		{name: "malformed JSON", body: `{"error": false, "data": [{"id": 5`, original: func(err error) bool {
+			_, ok := errors.AsType[*json.SyntaxError](err)
+			return ok || errors.Is(err, io.ErrUnexpectedEOF)
+		}},
+		{name: "invalid certificate field type", body: `{"error": false, "data": [{"id": "five", "subject": "CN=example.com"}]}`, original: func(err error) bool {
+			_, ok := errors.AsType[*json.UnmarshalTypeError](err)
+			return ok
+		}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			api, _ := newTestAPI(t, map[string]testResponse{
+				"POST /domain/1/certificates": {Status: http.StatusOK, Body: tc.body},
+			})
+
+			saved, warnings, err := api.CreateSSLCertificateWithWarningsContext(context.Background(), newSSLCertificateFixture(), 1)
+			if err == nil {
+				t.Fatalf("Expected a decoding error but got the certificate [%v]", saved)
+			}
+
+			if !tc.original(err) {
+				t.Errorf("Expected the original decoding error but got %T: %v", err, err)
+			}
+
+			if saved != nil || warnings != nil {
+				t.Errorf("Expected no certificate and no warnings but got [%v] and [%v]", saved, warnings)
+			}
+		})
+	}
+}
+
+func TestSaveSSLCertificateFindingsWithEmptyParametersArray(t *testing.T) {
+	const body = `{"error": true, "data": [], "violationList": [
+		{"propertyPath": "cert", "message": "The certificate has expired.", "code": "LEAF_EXPIRED", "parameters": []}
+	], "warningList": [
+		{"propertyPath": "intermediates", "message": "The chain has no intermediate certificate.", "code": "CHAIN_INTERMEDIATE_MISSING", "parameters": [ ]}
+	]}`
+
+	api, _ := newTestAPI(t, map[string]testResponse{
+		"POST /domain/1/certificates": {Status: http.StatusBadRequest, Body: body},
+	})
+
+	_, _, err := api.CreateSSLCertificateWithWarningsContext(context.Background(), newSSLCertificateFixture(), 1)
+
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("Expected an *APIError but got %T: %v", err, err)
+	}
+
+	if len(apiErr.Violations) != 1 || apiErr.Violations[0].Parameters != nil || apiErr.Violations[0].Code != "LEAF_EXPIRED" {
+		t.Errorf("Expected the violation without parameters but got [%+v]", apiErr.Violations)
+	}
+
+	if len(apiErr.Warnings) != 1 || apiErr.Warnings[0].Parameters != nil {
+		t.Errorf("Expected the warning without parameters but got [%+v]", apiErr.Warnings)
 	}
 }

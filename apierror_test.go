@@ -147,7 +147,7 @@ func TestAPIErrorEnvelopeInSuccessfulResponse(t *testing.T) {
 
 func TestAPIErrorCodeOnANonCertificateViolation(t *testing.T) {
 	const body = `{"error": true, "data": [], "violationList": [
-		{"propertyPath": "name", "message": "This value should not be blank.", "code": "DOMAIN_NAME_REQUIRED"}
+		{"propertyPath": "domainName", "message": "This value should not be blank.", "code": "DOMAIN_NAME_REQUIRED"}
 	], "warningList": [{"propertyPath": "", "message": "Some warning.", "code": "SOME_WARNING"}]}`
 
 	tests := []struct {
@@ -155,8 +155,8 @@ func TestAPIErrorCodeOnANonCertificateViolation(t *testing.T) {
 		status   int
 		expected string
 	}{
-		{name: "rejected with status 400", status: http.StatusBadRequest, expected: "Bad Request (400):\nname: This value should not be blank. [DOMAIN_NAME_REQUIRED]\n"},
-		{name: "error envelope with status 200", status: http.StatusOK, expected: "name: This value should not be blank. [DOMAIN_NAME_REQUIRED]\n"},
+		{name: "rejected with status 400", status: http.StatusBadRequest, expected: "Bad Request (400):\ndomainName: This value should not be blank. [DOMAIN_NAME_REQUIRED]\n"},
+		{name: "error envelope with status 200", status: http.StatusOK, expected: "domainName: This value should not be blank. [DOMAIN_NAME_REQUIRED]\n"},
 	}
 
 	for _, tc := range tests {

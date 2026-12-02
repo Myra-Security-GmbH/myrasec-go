@@ -111,9 +111,9 @@ type SSLCertificate struct {
 	// Intermediates contains the chain of intermediate certificates. They are sent on create and
 	// update and validated when the certificate is saved: a broken intermediate (wrong key, invalid
 	// signature, not a CA, expired) rejects the save, a missing intermediate is a warning, and
-	// certificates that do not belong to the chain are discarded with a warning. The server sorts
-	// them by subject and issuer.
-	Intermediates []SSLIntermediate `json:"intermediates,omitempty" jsonschema:"List of intermediate certificates required for the chain of trust. Sent on create and update and validated on save: a broken intermediate (wrong key, invalid signature, not a CA, expired) rejects the save, a missing intermediate is a warning, and certificates that do not belong to the chain are discarded with a warning. Sorted by the server by subject and issuer."`
+	// certificates that do not belong to the chain are discarded with a warning. The server stores
+	// only the verified chain, starting with the issuer of the leaf.
+	Intermediates []SSLIntermediate `json:"intermediates,omitempty" jsonschema:"List of intermediate certificates required for the chain of trust. Sent on create and update and validated on save: a broken intermediate (wrong key, invalid signature, not a CA, expired) rejects the save, a missing intermediate is a warning, and certificates that do not belong to the chain are discarded with a warning. The server stores only the verified chain, starting with the issuer of the leaf."`
 
 	// Wildcard indicates if the certificate is a wildcard certificate (*.domain.tld).
 	// Read-only; automatically determined from the subject.
