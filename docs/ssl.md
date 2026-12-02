@@ -292,25 +292,30 @@ if err != nil {
 
 ## Delete
 It is not necessary to delete a certificate. When a certificate has not been assigned to any subdomain for more than one week it will be automatically removed.
-Due to the sake of consistency and completeness, the `DeleteSSLCertificateContext` function is implemented and simply removes the assigned subdomains from the certificate.
+`DeleteSSLCertificateContext` deletes a certificate right away. You will need to provide the "id" and "modified" attributes, as for an update.
+
+The delete releases the IP addresses of the certificate and its ID can no longer be used as `CertToRefresh`. To replace a certificate, create its successor with `CertToRefresh` and do not delete the old certificate first: the API removes it as part of the refresh.
+
+The API refuses to delete a certificate that still has subdomains assigned. The function therefore sends two requests: an update that removes all subdomains from the certificate, then the delete.
+
+- The function returns the certificate as the update returned it: without subdomains, as it was right before the delete.
+- The update sends no intermediates, the API keeps the stored chain. A chain that is sent is validated again, so an intermediate that expired since the upload would reject the update.
+- Once the update succeeded the passed object is changed too: it loses its subdomains and takes the "modified" value the update returned.
+- An error of the delete request comes back wrapped, `errors.As` still finds the `*APIError`. At that point the subdomains are already removed. When the API refused the delete, the certificate still exists and the same object can be passed again. When the answer got lost, for example in a timeout, the certificate can be deleted all the same: read it again before a second call.
+
+Up to v2.66.0 the function only removed the subdomains and left the certificate in place. To do only that, use `UpdateSSLCertificateContext` with an empty list of subdomains.
 
 ### Example
 ```go
-ssl := &myrasec.SSLCertificate{
-    ID:   0000,
-    Modified: &types.DateTime{
-        Time: modified,
-    },
-    SubDomains: []string{
-        "www.example.com", 
-        "example.com",
-    },
-}
-
-cert, err := api.DeleteSSLCertificateContext(ctx, ssl, "example.com")
+ssl, err := api.GetSSLCertificateContext(ctx, domainId, certId)
 if err != nil {
     log.Fatal(err)
 }
 
-log.Println(cert.SubDomains)
+deleted, err := api.DeleteSSLCertificateContext(ctx, ssl, domainId)
+if err != nil {
+    log.Fatal(err)
+}
+
+log.Println(deleted.ID)
 ```

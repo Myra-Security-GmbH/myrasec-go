@@ -2,6 +2,7 @@ package myrasec
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -48,7 +49,7 @@ func getSSLMethods() map[string]APIMethod {
 		"deleteSSLCertificate": {
 			Name:   "deleteSSLCertificate",
 			Action: "domain/%d/certificates/%d",
-			Method: http.MethodPut,
+			Method: http.MethodDelete,
 			Result: SSLCertificate{},
 		},
 	}
@@ -272,26 +273,63 @@ func (api *API) UpdateSSLCertificate(cert *SSLCertificate, domainId int) (*SSLCe
 	return api.UpdateSSLCertificateContext(context.Background(), cert, domainId)
 }
 
-// DeleteSSLCertificateContext "deletes" the passed SSL certificate by removing the assigned subdomains from the certificate using the MYRA API
+// DeleteSSLCertificateContext deletes the passed SSL certificate using the MYRA API.
+//
+// The API refuses to delete a certificate that still has subdomains assigned. The call therefore
+// sends two requests: an update that removes all subdomains from the certificate, then the delete.
+// Like an update it needs the "id" and the "modified" value of the certificate.
+//
+// The delete releases the IP addresses of the certificate and its ID can no longer be used as
+// CertToRefresh. To replace a certificate, create its successor with CertToRefresh and do not
+// delete the old certificate first: the API removes it as part of the refresh.
+//
+// The returned certificate is the answer to the update: the certificate without subdomains, as it
+// was right before the delete. Once the update succeeded, the passed certificate loses its
+// subdomains too and takes the "modified" value the update returned.
+//
+// An error of the delete request is returned wrapped, errors.As still finds the *APIError. At that
+// point the subdomains are already removed. When the API refused the delete, the certificate still
+// exists and the passed certificate can be passed again. When the answer got lost, for example in
+// a timeout, the certificate can be deleted all the same: read it again before a second call.
 func (api *API) DeleteSSLCertificateContext(ctx context.Context, cert *SSLCertificate, domainId int) (*SSLCertificate, error) {
-	if _, ok := api.methods["deleteSSLCertificate"]; !ok {
-		return nil, fmt.Errorf("passed action [%s] is not supported", "deleteSSLCertificate")
+	for _, operation := range []string{"updateSSLCertificate", "deleteSSLCertificate"} {
+		if _, ok := api.methods[operation]; !ok {
+			return nil, fmt.Errorf("passed action [%s] is not supported", operation)
+		}
+	}
+
+	if cert == nil || cert.Certificate == nil {
+		return nil, errors.New("missing SSL certificate to delete")
+	}
+
+	// The update only has to remove the subdomains. It sends no intermediates, so the API keeps
+	// the stored chain. A chain that is sent is validated again on save: an intermediate that
+	// expired since the upload would reject the update and the certificate could not be deleted.
+	unassign := *cert
+	unassign.Subdomains = nil
+	unassign.Intermediates = nil
+
+	unassigned, err := api.UpdateSSLCertificateContext(ctx, &unassign, domainId)
+	if err != nil {
+		return nil, err
+	}
+
+	// The passed certificate follows the update. A second call with it then passes the version
+	// check of the update when the delete below fails.
+	cert.Subdomains = []string{}
+	if unassigned.Certificate != nil && unassigned.Modified != nil {
+		modified := *unassigned.Modified
+		cert.Modified = &modified
 	}
 
 	definition := api.methods["deleteSSLCertificate"]
 	definition.Action = fmt.Sprintf(definition.Action, domainId, cert.ID)
 
-	cert.Subdomains = []string{}
+	if _, err := api.call(ctx, definition, []byte{}); err != nil {
+		return nil, fmt.Errorf("the subdomains of SSL certificate %d are removed, the delete failed: %w", cert.ID, err)
+	}
 
-	result, err := api.call(ctx, definition, cert)
-	if err != nil {
-		return nil, err
-	}
-	res, ok := result.(*SSLCertificate)
-	if !ok {
-		return nil, fmt.Errorf("unexpected result type %T", result)
-	}
-	return res, nil
+	return unassigned, nil
 }
 
 // DeleteSSLCertificate is equivalent to DeleteSSLCertificateContext with context.Background().
