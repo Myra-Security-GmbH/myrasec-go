@@ -264,7 +264,6 @@ func TestValidateSSLCertificateWithoutResult(t *testing.T) {
 	for name, body := range map[string]string{
 		"empty data": `{"error": false, "violationList": [], "warningList": [], "data": []}`,
 		"no data":    `{"error": false}`,
-		"no JSON":    `<html>`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			api, _ := newTestAPI(t, map[string]testResponse{
@@ -277,6 +276,76 @@ func TestValidateSSLCertificateWithoutResult(t *testing.T) {
 			}
 			if validation != nil {
 				t.Errorf("Expected no result, got %+v", validation)
+			}
+		})
+	}
+}
+
+// sslValidationAnswerWithParameters returns a valid answer with one finding that carries
+// the passed JSON as its parameters.
+func sslValidationAnswerWithParameters(parameters string) string {
+	return `{"error": false, "violationList": [], "warningList": [], "data": [{"operation": "create", "valid": true, "complete": true, "findings": [{"code": "LEAF_EXPIRES_SOON", "severity": "warn", "propertyPath": "cert", "parameters": ` + parameters + `}], "pending": []}]}`
+}
+
+// TestValidateSSLCertificateUndecodable covers an answer the JSON decoder refuses. The
+// error of the decoder itself reaches the caller and there is no result: an answer that is
+// no JSON does not end in the error of the missing result, an answer with a result whose
+// parameters have the wrong type does not end in that result.
+func TestValidateSSLCertificateUndecodable(t *testing.T) {
+	t.Run("no JSON", func(t *testing.T) {
+		api, _ := newTestAPI(t, map[string]testResponse{
+			"POST /domain/5/ssl/certificates/validate": {Status: http.StatusOK, Body: `<html>`},
+		})
+
+		validation, err := api.ValidateSSLCertificateContext(context.Background(), &SSLCertificate{}, 5)
+		if _, ok := errors.AsType[*json.SyntaxError](err); !ok {
+			t.Fatalf("Expected a *json.SyntaxError, got %v", err)
+		}
+		if validation != nil {
+			t.Errorf("Expected no result, got %+v", validation)
+		}
+	})
+
+	for name, parameters := range map[string]string{
+		"text":                `"CN=www.example.com"`,
+		"number":              `30`,
+		"array with elements": `["CN=www.example.com"]`,
+	} {
+		t.Run("parameters as "+name, func(t *testing.T) {
+			api, _ := newTestAPI(t, map[string]testResponse{
+				"POST /domain/5/ssl/certificates/validate": {Status: http.StatusOK, Body: sslValidationAnswerWithParameters(parameters)},
+			})
+
+			validation, err := api.ValidateSSLCertificateContext(context.Background(), &SSLCertificate{}, 5)
+			if _, ok := errors.AsType[*json.UnmarshalTypeError](err); !ok {
+				t.Fatalf("Expected a *json.UnmarshalTypeError, got %v", err)
+			}
+			if validation != nil {
+				t.Errorf("Expected no result, got %+v", validation)
+			}
+		})
+	}
+}
+
+// TestValidateSSLCertificateEmptyParameters checks that a finding without parameters is
+// read however the API writes the empty array: compact, with a space or over several lines.
+func TestValidateSSLCertificateEmptyParameters(t *testing.T) {
+	for name, parameters := range map[string]string{
+		"compact":   `[]`,
+		"spaced":    `[ ]`,
+		"multiline": "[\n\t\t\t\t\t]",
+	} {
+		t.Run(name, func(t *testing.T) {
+			api, _ := newTestAPI(t, map[string]testResponse{
+				"POST /domain/5/ssl/certificates/validate": {Status: http.StatusOK, Body: sslValidationAnswerWithParameters(parameters)},
+			})
+
+			validation, err := api.ValidateSSLCertificateContext(context.Background(), &SSLCertificate{}, 5)
+			if err != nil {
+				t.Fatalf("Expected no error, got %v", err)
+			}
+			if len(validation.Findings) != 1 || validation.Findings[0].Parameters != nil {
+				t.Errorf("Expected one finding without parameters, got %+v", validation.Findings)
 			}
 		})
 	}
@@ -338,5 +407,45 @@ func TestValidateSSLCertificateWithoutCertificate(t *testing.T) {
 	}
 	if sent := requests.all(); len(sent) != 0 {
 		t.Errorf("Expected no request, got %v", sent)
+	}
+}
+
+// TestValidateSSLCertificateUnsupported checks that nothing is sent when the client does
+// not know the operation.
+func TestValidateSSLCertificateUnsupported(t *testing.T) {
+	api, requests := newTestAPI(t, map[string]testResponse{})
+	delete(api.methods, "validateSSLCertificate")
+
+	validation, err := api.ValidateSSLCertificateContext(context.Background(), &SSLCertificate{}, 5)
+	if err == nil || err.Error() != "passed action [validateSSLCertificate] is not supported" {
+		t.Fatalf("Expected the error of the unsupported action, got %v", err)
+	}
+	if validation != nil {
+		t.Errorf("Expected no result, got %+v", validation)
+	}
+	if sent := requests.all(); len(sent) != 0 {
+		t.Errorf("Expected no request, got %v", sent)
+	}
+}
+
+// TestValidateSSLCertificateUnexpectedResult checks that a decoded answer of another type
+// is an error: the caller never gets a nil result without one.
+func TestValidateSSLCertificateUnexpectedResult(t *testing.T) {
+	api, _ := newTestAPI(t, map[string]testResponse{
+		"POST /domain/5/ssl/certificates/validate": {Status: http.StatusOK, Body: `{"error": false}`},
+	})
+
+	definition := api.methods["validateSSLCertificate"]
+	definition.ResponseDecodeFunc = func(*http.Response, APIMethod) (any, error) {
+		return &SSLCertificate{}, nil
+	}
+	api.methods["validateSSLCertificate"] = definition
+
+	validation, err := api.ValidateSSLCertificateContext(context.Background(), &SSLCertificate{}, 5)
+	if err == nil || err.Error() != "unexpected result type *myrasec.SSLCertificate" {
+		t.Fatalf("Expected the error of the unexpected result type, got %v", err)
+	}
+	if validation != nil {
+		t.Errorf("Expected no result, got %+v", validation)
 	}
 }

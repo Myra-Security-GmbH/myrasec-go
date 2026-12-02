@@ -100,12 +100,28 @@ type SSLCertificateValidationFinding struct {
 // SSLCertificateValidationParameters holds the named values of a finding.
 type SSLCertificateValidationParameters map[string]any
 
-// UnmarshalJSON accepts the empty JSON array the API returns for a finding without parameters.
+// UnmarshalJSON accepts the empty JSON array the API returns for a finding without
+// parameters, with or without white space between the brackets.
 func (p *SSLCertificateValidationParameters) UnmarshalJSON(b []byte) error {
 	trimmed := bytes.TrimSpace(b)
-	if bytes.Equal(trimmed, []byte("[]")) || bytes.Equal(trimmed, []byte("null")) {
+	if bytes.Equal(trimmed, []byte("null")) {
 		*p = nil
 		return nil
+	}
+
+	// The array is decoded, not compared with "[]": "[ ]" and an empty array spread over
+	// several lines are empty as well. An array with elements is refused below like any
+	// other value that is no object.
+	if len(trimmed) > 0 && trimmed[0] == '[' {
+		var elements []json.RawMessage
+		if err := json.Unmarshal(b, &elements); err != nil {
+			return err
+		}
+
+		if len(elements) == 0 {
+			*p = nil
+			return nil
+		}
 	}
 
 	var parameters map[string]any

@@ -107,6 +107,13 @@ type Warning struct {
 // HTTP status code or with an error envelope (error: true) in a successful response.
 // Use errors.As to inspect the status code, e.g. to detect a 403 that the API returns
 // when the organization lacks a feature or the user lacks a permission.
+//
+// ValidateSSLCertificateContext is the exception to the error envelope rule: the API
+// answers an upload it would refuse with a successful status, error: true and the
+// validation result. The function then returns that result with Valid false and a nil
+// error, not an APIError. Check Valid and Findings of the result there. Of the answers
+// with a successful status, only an error envelope without a result is returned as an
+// APIError.
 type APIError struct {
 	// StatusCode is the HTTP status code of the response.
 	StatusCode int
