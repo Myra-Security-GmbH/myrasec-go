@@ -181,3 +181,24 @@ func TestListMaintenancesForDomainDenied(t *testing.T) {
 		t.Errorf("Expected no maintenances, got %+v", maintenances)
 	}
 }
+
+// TestMaintenanceReadGuards covers the calls without their operation in the method table and
+// with a decoder that returns another type.
+func TestMaintenanceReadGuards(t *testing.T) {
+	checkCallGuards(t, []testGuardedCall{
+		{
+			Operation: "listMaintenancesForDomain",
+			Route:     "GET /domain/1/maintenances",
+			Call: func(api *API) (any, error) {
+				return api.ListMaintenancesForDomainContext(context.Background(), 1, nil)
+			},
+		},
+		{
+			Operation: "getMaintenance",
+			Route:     "GET /domain/1/maintenances/5",
+			Call: func(api *API) (any, error) {
+				return api.GetMaintenanceContext(context.Background(), 1, 5)
+			},
+		},
+	})
+}

@@ -506,3 +506,17 @@ func TestListCombinedWAFRulesDenied(t *testing.T) {
 		t.Errorf("Expected no rules, got %+v", rules)
 	}
 }
+
+// TestListCombinedWAFRulesGuards covers the call without its operation in the method table
+// and with a decoder that returns another type.
+func TestListCombinedWAFRulesGuards(t *testing.T) {
+	checkCallGuards(t, []testGuardedCall{
+		{
+			Operation: "listCombinedWAFRules",
+			Route:     "GET /domain/1/waf-rules/list",
+			Call: func(api *API) (any, error) {
+				return api.ListCombinedWAFRulesContext(context.Background(), 1, nil)
+			},
+		},
+	})
+}

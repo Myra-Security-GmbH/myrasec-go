@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
+	"slices"
 
 	"github.com/Myra-Security-GmbH/myrasec-go/v2/pkg/types"
 )
@@ -185,9 +185,41 @@ func (api *API) ListErrorPagesGroupedContext(ctx context.Context, domainId int, 
 	}
 
 	// With caching enabled the decoded map is the one the cache holds and hands out on every
-	// hit. The caller gets its own map: adding or removing a subdomain in it must not change
-	// later answers. Two callers must not write to the same map either.
-	return maps.Clone(*res), nil
+	// hit. The caller gets a copy of everything it can change: the map, the lists and the
+	// timestamps of the error pages. A change to one result must not show up in later
+	// answers. Two callers must not write to the same data either.
+	return cloneGroupedErrorPages(*res), nil
+}
+
+// cloneGroupedErrorPages returns a deep copy of the passed error pages by subdomain: a new
+// map with new lists whose entries point to timestamps of their own. A nil map stays nil,
+// a nil list too.
+func cloneGroupedErrorPages(grouped map[string][]ErrorPage) map[string][]ErrorPage {
+	if grouped == nil {
+		return nil
+	}
+
+	clone := make(map[string][]ErrorPage, len(grouped))
+	for subDomainName, errorPages := range grouped {
+		copied := slices.Clone(errorPages)
+		for i := range copied {
+			copied[i].Created = cloneDateTime(copied[i].Created)
+			copied[i].Modified = cloneDateTime(copied[i].Modified)
+		}
+		clone[subDomainName] = copied
+	}
+
+	return clone
+}
+
+// cloneDateTime returns a copy of the passed timestamp. It returns nil for nil.
+func cloneDateTime(dateTime *types.DateTime) *types.DateTime {
+	if dateTime == nil {
+		return nil
+	}
+
+	clone := *dateTime
+	return &clone
 }
 
 // decodeGroupedErrorPagesResponse decodes the response of the grouped error page list.

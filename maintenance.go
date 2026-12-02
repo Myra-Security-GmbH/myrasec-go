@@ -126,8 +126,9 @@ func (api *API) ListMaintenances(domainId int, subDomainName string, params map[
 // ListMaintenancesForDomainContext returns the maintenance pages of all subdomains of a domain.
 //
 // The optional params are "search" (matches the content of a maintenance page),
-// "presentAndFuture" ("true" returns the maintenances that have not ended yet, "false" the
-// ones that have ended), "page" and "pageSize".
+// "presentAndFuture" ("true" returns the maintenance pages whose end date lies in the future,
+// "false" the ones whose end date lies in the past), "page" and "pageSize".
+// A maintenance page without an end date is in neither result.
 // The API returns one page per request: the first 50 entries without paging params, all
 // entries with a "pageSize" of "-1".
 func (api *API) ListMaintenancesForDomainContext(ctx context.Context, domainId int, params map[string]string) ([]Maintenance, error) {

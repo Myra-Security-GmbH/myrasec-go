@@ -149,3 +149,24 @@ func TestGetCustomConfigurationNotFound(t *testing.T) {
 		t.Errorf("Expected no custom configuration, got %+v", configuration)
 	}
 }
+
+// TestCustomConfigurationGuards covers the calls without their operation in the method table
+// and with a decoder that returns another type.
+func TestCustomConfigurationGuards(t *testing.T) {
+	checkCallGuards(t, []testGuardedCall{
+		{
+			Operation: "listCustomConfigurations",
+			Route:     "GET /domain/1/custom-configurations",
+			Call: func(api *API) (any, error) {
+				return api.ListCustomConfigurationsContext(context.Background(), 1, nil)
+			},
+		},
+		{
+			Operation: "getCustomConfiguration",
+			Route:     "GET /domain/1/custom-configurations/3",
+			Call: func(api *API) (any, error) {
+				return api.GetCustomConfigurationContext(context.Background(), 1, 3)
+			},
+		},
+	})
+}

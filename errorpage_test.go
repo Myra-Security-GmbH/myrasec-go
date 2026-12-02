@@ -269,14 +269,20 @@ func TestListErrorPagesGrouped(t *testing.T) {
 }
 
 // TestListErrorPagesGroupedEmpty covers a domain without error pages: the API then sends an
-// empty list where it sends an object otherwise.
+// empty list where it sends an object otherwise. An answer that omits "data" is read the
+// same way.
 func TestListErrorPagesGroupedEmpty(t *testing.T) {
-	for name, data := range map[string]string{"empty list": `[]`, "empty object": `{}`, "null": `null`} {
+	for name, data := range map[string]string{
+		"empty list":   `, "data": []`,
+		"empty object": `, "data": {}`,
+		"null":         `, "data": null`,
+		"no data":      ``,
+	} {
 		t.Run(name, func(t *testing.T) {
 			api, _ := newTestAPI(t, map[string]testResponse{
 				"GET /domain/1/errorpages-grouped": {
 					Status: http.StatusOK,
-					Body:   `{"error": false, "violationList": [], "warningList": [], "page": 1, "count": 0, "pageSize": 50, "data": ` + data + `}`,
+					Body:   `{"error": false, "violationList": [], "warningList": [], "page": 1, "count": 0, "pageSize": 50` + data + `}`,
 				},
 			})
 
@@ -311,7 +317,8 @@ func TestListErrorPagesGroupedRejectsUngroupedList(t *testing.T) {
 }
 
 // TestListErrorPagesGroupedErrors covers the two ways the API reports a failure: a status
-// outside of the accepted ones and an answer that is flagged as error.
+// outside of the accepted ones and an answer that is flagged as error. Such an answer keeps
+// its violations and its error message.
 func TestListErrorPagesGroupedErrors(t *testing.T) {
 	t.Run("denied", func(t *testing.T) {
 		api, _ := newTestAPI(t, map[string]testResponse{
@@ -353,6 +360,28 @@ func TestListErrorPagesGroupedErrors(t *testing.T) {
 			t.Errorf("Expected no error pages, got %+v", pages)
 		}
 	})
+
+	t.Run("flagged as error with a message", func(t *testing.T) {
+		api, _ := newTestAPI(t, map[string]testResponse{
+			"GET /domain/1/errorpages-grouped": {
+				Status: http.StatusOK,
+				Body:   `{"error": true, "errorMessage": "The error pages could not be read.", "violationList": [], "warningList": [], "data": []}`,
+			},
+		})
+
+		pages, err := api.ListErrorPagesGroupedContext(context.Background(), 1, nil)
+
+		var apiErr *APIError
+		if !errors.As(err, &apiErr) {
+			t.Fatalf("Expected an *APIError, got %T: %v", err, err)
+		}
+		if apiErr.ErrorMessage != "The error pages could not be read." || len(apiErr.Violations) != 0 {
+			t.Errorf("Expected the error message of the answer and no violation, got %q and %+v", apiErr.ErrorMessage, apiErr.Violations)
+		}
+		if pages != nil {
+			t.Errorf("Expected no error pages, got %+v", pages)
+		}
+	})
 }
 
 // TestListErrorPagesGroupedMalformed covers answers the decoder cannot read: they are
@@ -381,33 +410,80 @@ func TestListErrorPagesGroupedMalformed(t *testing.T) {
 }
 
 // TestListErrorPagesGroupedCached makes sure that a caller cannot change what the cache
-// holds: every call returns a map of its own.
+// holds or what another caller got: every call returns a copy of its own, down to the lists
+// and the timestamps of the error pages.
 func TestListErrorPagesGroupedCached(t *testing.T) {
 	api, requests := newTestAPI(t, map[string]testResponse{
 		"GET /domain/1/errorpages-grouped": {
 			Status: http.StatusOK,
-			Body:   `{"error": false, "violationList": [], "warningList": [], "page": 1, "count": 1, "pageSize": 50, "data": {"www.example.com": [{"id": 3, "errorCode": 500, "subDomainName": "www.example.com"}]}}`,
+			Body:   `{"error": false, "violationList": [], "warningList": [], "page": 1, "count": 1, "pageSize": 50, "data": {"www.example.com": [{"id": 3, "created": "2026-01-10T09:00:00+0100", "modified": "2026-02-01T12:30:00+0100", "errorCode": 500, "content": "", "subDomainName": "www.example.com"}]}}`,
 		},
 	})
 	api.EnableCaching()
 
+	// The first call fills the cache, the second one is answered from it. Both results are
+	// handed out before one of them is changed.
 	first, err := api.ListErrorPagesGroupedContext(context.Background(), 1, nil)
 	if err != nil {
 		t.Fatalf("Expected no error, got %v", err)
 	}
 
+	before, err := api.ListErrorPagesGroupedContext(context.Background(), 1, nil)
+	if err != nil {
+		t.Fatalf("Expected no error, got %v", err)
+	}
+
+	if len(first["www.example.com"]) != 1 || first["www.example.com"][0].Created == nil || first["www.example.com"][0].Modified == nil {
+		t.Fatalf("Expected an error page with timestamps, got %+v", first)
+	}
+
+	// Change everything a caller can reach: an error page, its timestamps and the map.
+	changed := &first["www.example.com"][0]
+	changed.Content = "<h1>Changed</h1>"
+	changed.Created.Time = changed.Created.AddDate(1, 0, 0)
+	changed.Modified.Time = changed.Modified.AddDate(1, 0, 0)
+
 	delete(first, "www.example.com")
 	first["shop.example.com"] = []ErrorPage{{ID: 9}}
 
-	second, err := api.ListErrorPagesGroupedContext(context.Background(), 1, nil)
+	after, err := api.ListErrorPagesGroupedContext(context.Background(), 1, nil)
 	if err != nil {
 		t.Fatalf("Expected no error, got %v", err)
 	}
 
 	if len(requests.all()) != 1 {
-		t.Fatalf("Expected the second call to be answered from the cache, got %d requests", len(requests.all()))
+		t.Fatalf("Expected the second and the third call to be answered from the cache, got %d requests", len(requests.all()))
 	}
-	if len(second) != 1 || len(second["www.example.com"]) != 1 || second["www.example.com"][0].ID != 3 {
-		t.Errorf("Expected the answer of the API, got %+v", second)
+
+	for name, pages := range map[string]map[string][]ErrorPage{"before": before, "after": after} {
+		if len(pages) != 1 || len(pages["www.example.com"]) != 1 {
+			t.Errorf("Expected the answer of the API in the result from %s the change, got %+v", name, pages)
+			continue
+		}
+
+		page := pages["www.example.com"][0]
+		if page.ID != 3 || page.Content != "" {
+			t.Errorf("Expected the error page of the API in the result from %s the change, got %+v", name, page)
+		}
+		if page.Created == nil || page.Created.Format("2006-01-02 15:04:05") != "2026-01-10 09:00:00" {
+			t.Errorf("Expected the creation date of the API in the result from %s the change, got %v", name, page.Created)
+		}
+		if page.Modified == nil || page.Modified.Format("2006-01-02 15:04:05") != "2026-02-01 12:30:00" {
+			t.Errorf("Expected the modification date of the API in the result from %s the change, got %v", name, page.Modified)
+		}
 	}
+}
+
+// TestListErrorPagesGroupedGuards covers the call without its operation in the method table
+// and with a decoder that returns another type.
+func TestListErrorPagesGroupedGuards(t *testing.T) {
+	checkCallGuards(t, []testGuardedCall{
+		{
+			Operation: "listErrorPagesGrouped",
+			Route:     "GET /domain/1/errorpages-grouped",
+			Call: func(api *API) (any, error) {
+				return api.ListErrorPagesGroupedContext(context.Background(), 1, nil)
+			},
+		},
+	})
 }

@@ -84,7 +84,7 @@ It is possible to pass a map of parameters (`map[string]string`) to the `ListMai
 | name | description | default |
 |---|---|---|
 | `search` | Filter by the specified search query, matched against the content of the maintenance page | null |
-| `presentAndFuture` | `true` returns the maintenance pages that have not ended yet, `false` the ones that have ended. The API ignores any other value | all |
+| `presentAndFuture` | `true` returns the maintenance pages whose end date lies in the future, `false` the ones whose end date lies in the past. A maintenance page without an end date is in neither result. The API ignores any other value | all |
 | `page` | Specify the page of the result | 1 |
 | `pageSize` | Specify the amount of results in the response. `-1` returns all entries on one page | 50 |
 
