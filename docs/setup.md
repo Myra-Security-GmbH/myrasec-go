@@ -92,7 +92,7 @@ if err != nil {
 |---|---|---|
 | `StatusCode` | int | The HTTP status code of the response. |
 | `ErrorMessage` | string | The `errorMessage` attribute of the response, empty when the API sent none. |
-| `Violations` | []*Violation | The `violationList` entries of the response with `Path` and `Message`, empty when the API sent none. Access denied responses (403) carry no body, so both are empty then. |
+| `Violations` | []*Violation | The `violationList` entries of the response with `Path`, `Message` and `Code` (a language independent identifier the API sets for some violations), empty when the API sent none. Access denied responses (403) carry no body, so `Violations` and `ErrorMessage` are empty then. |
 | `Body` | string | The raw body of a non-successful response. Useful when the body is not a JSON error envelope, for example HTML from a proxy. In that case the error message carries the status only. |
 
 A successful status with an error envelope (`error: true`, used by some endpoints for validation failures) is returned as `*APIError` as well. Its `StatusCode` is the successful status and its message carries the violations and the error message without a status prefix, exactly the message the library returned before `APIError` existed. Errors that happen before a response arrives (network errors, the client side rate limit, an unsupported action) are returned as plain errors.

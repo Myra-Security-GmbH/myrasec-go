@@ -58,6 +58,9 @@ GET /domains/*/bind/*
 GET /domains/*/foreign-descendants
 GET /domains/*/verification
 GET /ip-ranges
+GET /organization/audit-logs
+GET /organization/audit-logs/export
+GET /organization/audit-logs/users
 GET /organization/contact-types
 GET /organization/contacts
 GET /organization/notes
@@ -112,6 +115,7 @@ POST /domain/*/ip-filters/*
 POST /domain/*/ip-filters/*/import
 POST /domain/*/maintenance-templates
 POST /domain/*/redirects/*
+POST /domain/*/ssl/certificates/validate
 POST /domains
 POST /domains/*/verification/check
 POST /organization/contacts
@@ -119,6 +123,7 @@ POST /replication-dns/zones
 POST /ssl/providers
 POST /ssl/requests
 POST /ssl/requests/check-domains
+POST /ssl/requests/served-by
 POST /statistic/query
 POST /statistics/cached-urls/*/*
 POST /statistics/histogram/*/*/*/*/*/*

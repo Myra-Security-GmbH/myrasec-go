@@ -69,6 +69,13 @@ type Settings struct {
 	// AntibotProofOfWorkThreshold sets the trigger frequency for the general PoW puzzle.
 	AntibotProofOfWorkThreshold int `json:"antibot_proof_of_work_threshold,omitempty" jsonschema:"Determines the puzzle frequency for general bot detection. Higher values decrease the likelihood/frequency of the challenge."`
 
+	// AuthorizationCaching enables caching of responses to requests with an Authorization header.
+	// The header is not part of the cache key, so a cached response can be served to clients
+	// with different or no credentials. Enable it only if the response is the same for all users.
+	// Only available when the API has the feature enabled: otherwise the API leaves it out of
+	// the answer and refuses a write as an unknown attribute.
+	AuthorizationCaching *bool `json:"authorization_caching,omitempty" jsonschema:"Performance toggle: If true, responses to requests with an Authorization header are cached. The header is not part of the cache key, so enable it only if the response is the same for all users. Only available when the API has the feature enabled."`
+
 	// BalancingMethod defines the strategy for distributing requests to upstream servers.
 	// Valid values: 'round-robin', 'ip_hash', 'least_conn'.
 	BalancingMethod string `json:"balancing_method,omitempty" jsonschema:"The load balancing strategy. Valid values: 'round-robin' (default), 'ip_hash' (sticky IP), 'least_conn' (lowest active connections)."`
@@ -158,6 +165,13 @@ type Settings struct {
 	// HTTPOriginPort sets the port for plain HTTP upstream connections.
 	HTTPOriginPort int `json:"http_origin_port,omitempty" jsonschema:"The TCP port used to connect to the origin server via plain HTTP (usually 80)."`
 
+	// IgnoreJSessionIDCookie makes the cache ignore the JSESSIONID cookie.
+	// Responses with a JSESSIONID cookie are normally not cached. If enabled, the cookie is
+	// ignored and the Cache-Control headers of the origin are kept.
+	// Only available when the API has the feature enabled: otherwise the API leaves it out of
+	// the answer and refuses a write as an unknown attribute.
+	IgnoreJSessionIDCookie *bool `json:"ignore_jsessionid_cookie,omitempty" jsonschema:"Performance toggle: If true, the JSESSIONID cookie is ignored for caching and the Cache-Control headers of the origin are kept. By default responses with a JSESSIONID cookie are not cached. Only available when the API has the feature enabled."`
+
 	// IgnoreNoCache forces caching even if the origin sends 'no-cache' headers.
 	IgnoreNoCache *bool `json:"ignore_nocache,omitempty" jsonschema:"If true, the system ignores 'Cache-Control: private/no-store/no-cache' headers from the origin and caches content anyway."`
 
@@ -170,6 +184,14 @@ type Settings struct {
 
 	// IPv6Active enables IPv6 connectivity for the domain.
 	IPv6Active *bool `json:"ipv6_active,omitempty" jsonschema:"Enables IPv6 access for clients. IPv6 traffic is translated to IPv4 if the origin is IPv4-only."`
+
+	// KeepImageMetadata lists the image metadata types that image optimization keeps.
+	// Valid values: 'exif', 'icc', 'xmp'. Metadata that is not listed is removed.
+	// An empty list keeps no metadata, even when a parent level keeps some. The typed update
+	// cannot send an empty list (it is omitted), use UpdateSettingsPartialContext for that.
+	// Only available when the API has the feature enabled: otherwise the API leaves it out of
+	// the answer and refuses a write as an unknown attribute.
+	KeepImageMetadata []string `json:"keep_image_metadata,omitempty" jsonschema:"List of image metadata types that image optimization keeps in optimized images. Valid values: 'exif' (camera and capture data), 'icc' (color profile), 'xmp' (descriptive and rights data). Metadata that is not listed is removed. Only available when the API has the feature enabled."`
 
 	// LimitAllowedHTTPMethod restricts the HTTP methods accepted by the edge.
 	// E.g., ["GET", "POST"].

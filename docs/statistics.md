@@ -1,6 +1,8 @@
 # Statistics
 The statistics API lets you fetch statistical data of your domains like requests, traffic, performance or health.
 
+For the ready-made reports (totals, traffic, HTTP status codes, top URLs, countries and histograms) see [Statistics reports](./statistics_reports.md).
+
 ```go
 type Statistics struct {
 	Query  *StatisticQuery        `json:"query"`
