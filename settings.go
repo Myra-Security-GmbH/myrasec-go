@@ -133,6 +133,15 @@ type Settings struct {
 	// Only used when BalancingMethod is set to 'cookie_based' (custom).
 	CookieName string `json:"cookie_name,omitempty" jsonschema:"The specific cookie name to use for session stickiness. Only relevant if balancing_method is set to 'cookie_based'."`
 
+	// CSPNonce toggles the replacement of the CSP nonce PSK with a new random nonce on every delivery.
+	// Only text responses whose Content-Security-Policy header contains the PSK are changed.
+	// It is not supported together with Caching 3.x (Brotli).
+	CSPNonce *bool `json:"csp_nonce,omitempty" jsonschema:"Security toggle: If true, the CDN replaces the placeholder (csp_nonce_psk) in the Content-Security-Policy header and in the response body with a new random nonce on every delivery. Only text responses over HTTPS whose Content-Security-Policy header contains the placeholder are changed; every other response is delivered unchanged, placeholder included. Requires an effective csp_nonce_psk. Not supported together with Caching 3.x (Brotli): the API refuses a subdomain that would combine both."`
+
+	// CSPNoncePSK is the placeholder the origin sends instead of a real nonce.
+	// It is sensitive: whoever knows it can make the edge insert a valid nonce.
+	CSPNoncePSK *string `json:"csp_nonce_psk,omitempty" jsonschema:"The placeholder the origin uses instead of a nonce. When csp_nonce is on, the CDN replaces it in the Content-Security-Policy header and in the body of text responses over HTTPS whose Content-Security-Policy header contains it; every other header and response keeps it unchanged. Format: '!' + 8 to 126 characters of a-z, 0-9, '_', ',' or '-' + '!'. Sensitive: never log it. An empty string removes it from this level."`
+
 	// DiffieHellmanExchange defines the bit size of DH parameters.
 	// Note: Java 6/7 clients do not support >1024 bits.
 	DiffieHellmanExchange int `json:"diffie_hellman_exchange,omitempty" jsonschema:"The size of Diffie-Hellman parameters in bits. Standard is 2048. Use 1024 only if legacy Java 6/7 support is required."`
@@ -373,6 +382,10 @@ func (api *API) UpdateSettingsContext(ctx context.Context, settings *Settings, d
 		return nil, fmt.Errorf("passed action [%s] is not supported", "updateSettings")
 	}
 
+	if err := settings.validateCSPNoncePSK(); err != nil {
+		return nil, err
+	}
+
 	definition := api.methods["updateSettings"]
 	definition.Action = fmt.Sprintf(definition.Action, domainId, subDomainName)
 
@@ -400,10 +413,15 @@ func (api *API) UpdateSettingsPartialContext(ctx context.Context, settings map[s
 		return nil, fmt.Errorf("passed action [%s] is not supported", "updateSettingsPartial")
 	}
 
+	body, err := encodePartialSettings(settings)
+	if err != nil {
+		return nil, err
+	}
+
 	definition := api.methods["updateSettingsPartial"]
 	definition.Action = fmt.Sprintf(definition.Action, domainId, subDomainName)
 
-	result, err := api.call(ctx, definition, settings)
+	result, err := api.call(ctx, definition, body)
 	if err != nil {
 		return nil, err
 	}
