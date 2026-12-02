@@ -314,6 +314,36 @@ func TestListAuditLogUsers(t *testing.T) {
 	}
 }
 
+func TestListAuditLogUsersRefusedParams(t *testing.T) {
+	api, _ := newTestAPI(t, map[string]testResponse{
+		"GET /organization/audit-logs/users": {Status: http.StatusBadRequest, Body: `{
+			"error": true,
+			"violationList": [{"propertypath": "pageSize", "message": "The page size must not be greater than 500."}],
+			"warningList": [],
+			"data": []
+		}`},
+	})
+
+	users, err := api.ListAuditLogUsersContext(context.Background(), map[string]string{"pageSize": "501"})
+
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("expected an APIError, got %v", err)
+	}
+
+	if apiErr.StatusCode != http.StatusBadRequest {
+		t.Errorf("expected the status code %d, got %d", http.StatusBadRequest, apiErr.StatusCode)
+	}
+
+	if len(apiErr.Violations) != 1 || apiErr.Violations[0].Path != "pageSize" || apiErr.Violations[0].Message != "The page size must not be greater than 500." {
+		t.Errorf("expected one violation at pageSize, got %+v", apiErr.Violations)
+	}
+
+	if users != nil {
+		t.Errorf("expected no performers, got %+v", users)
+	}
+}
+
 func TestExportAuditLog(t *testing.T) {
 	file := "\xef\xbb\xbf" + `"Event ID","Date & Time",User,Username,"Actor type",Action,Category,Table,Domain,Subdomain,"All subdomains",Field,"Old value","New value"` + "\r\n" +
 		`4711-DnsRecord-23,2026-01-10T08:00:00+0000,"J. Doe",jane.doe,user,modify,domain_dns,DnsRecord,example.com,www.example.com,false,value,192.0.2.1,192.0.2.2` + "\r\n"
@@ -466,5 +496,131 @@ func TestExportAuditLogFailed(t *testing.T) {
 		if file != "" {
 			t.Errorf("status %d: expected no file, got %q", status, file)
 		}
+	}
+}
+
+// An export always reaches the API: with caching enabled it is not answered from the response
+// cache and the file is not stored in it. Other GET requests are cached as before.
+func TestExportAuditLogIsNotCached(t *testing.T) {
+	file := "[\n]\n"
+
+	api, requests := newTestAPI(t, map[string]testResponse{
+		"GET /organization/audit-logs/export": {Status: http.StatusOK, Body: file},
+		"GET /organization/audit-logs":        {Status: http.StatusOK, Body: `{"error": false, "violationList": [], "warningList": [], "data": []}`},
+	})
+	api.EnableCaching()
+
+	params := map[string]string{"dateFrom": "2026-01-01", "dateTo": "2026-01-10"}
+
+	for range 2 {
+		result, err := api.ExportAuditLogContext(context.Background(), AuditLogExportFormatJSON, params)
+		if err != nil || result != file {
+			t.Fatalf("expected the exported file, got %q and [%v]", result, err)
+		}
+	}
+
+	exports := requests.all()
+	if len(exports) != 2 {
+		t.Fatalf("expected both exports to reach the API, got %d requests", len(exports))
+	}
+
+	for _, export := range exports {
+		if export.Path != "/organization/audit-logs/export" || !reflect.DeepEqual(export.Query, exports[0].Query) {
+			t.Errorf("expected two exports with the same parameters, got %+v", exports)
+		}
+	}
+
+	if len(api.cache) != 0 {
+		t.Errorf("expected the file to stay out of the cache, got %d entries", len(api.cache))
+	}
+
+	for range 2 {
+		if _, err := api.ListAuditLogEventsContext(context.Background(), params); err != nil {
+			t.Fatalf("ListAuditLogEventsContext: %v", err)
+		}
+	}
+
+	if count := len(requests.all()) - len(exports); count != 1 {
+		t.Errorf("expected one request for two reads of the list with caching, got %d", count)
+	}
+}
+
+// auditLogCalls maps the operation of every audit log function to a call of that function. A
+// call reports whether the function returned a result next to the error.
+func auditLogCalls() map[string]func(api *API) (bool, error) {
+	return map[string]func(api *API) (bool, error){
+		"listAuditLogEvents": func(api *API) (bool, error) {
+			events, err := api.ListAuditLogEventsContext(context.Background(), nil)
+
+			return events != nil, err
+		},
+		"listAuditLogUsers": func(api *API) (bool, error) {
+			users, err := api.ListAuditLogUsersContext(context.Background(), nil)
+
+			return users != nil, err
+		},
+		"exportAuditLog": func(api *API) (bool, error) {
+			file, err := api.ExportAuditLogContext(context.Background(), AuditLogExportFormatCSV, nil)
+
+			return file != "", err
+		},
+	}
+}
+
+// A client whose method table lacks the operation refuses the call and sends no request.
+func TestAuditLogMissingOperation(t *testing.T) {
+	for operation, call := range auditLogCalls() {
+		t.Run(operation, func(t *testing.T) {
+			api, requests := newTestAPI(t, map[string]testResponse{})
+			delete(api.methods, operation)
+
+			hasResult, err := call(api)
+
+			expected := "passed action [" + operation + "] is not supported"
+			if err == nil || err.Error() != expected {
+				t.Errorf("expected the error %q, got %v", expected, err)
+			}
+
+			if hasResult {
+				t.Error("expected no result")
+			}
+
+			if count := len(requests.all()); count != 0 {
+				t.Errorf("expected no request, got %d", count)
+			}
+		})
+	}
+}
+
+// A decoder that returns a value of another type than the function reads ends in an error.
+func TestAuditLogUnexpectedResult(t *testing.T) {
+	for operation, call := range auditLogCalls() {
+		t.Run(operation, func(t *testing.T) {
+			api, requests := newTestAPI(t, map[string]testResponse{
+				"GET /organization/audit-logs":        {Status: http.StatusOK, Body: `{}`},
+				"GET /organization/audit-logs/users":  {Status: http.StatusOK, Body: `{}`},
+				"GET /organization/audit-logs/export": {Status: http.StatusOK, Body: `{}`},
+			})
+
+			definition := api.methods[operation]
+			definition.ResponseDecodeFunc = func(*http.Response, APIMethod) (any, error) {
+				return 42, nil
+			}
+			api.methods[operation] = definition
+
+			hasResult, err := call(api)
+
+			if expected := "unexpected result type int"; err == nil || err.Error() != expected {
+				t.Errorf("expected the error %q, got %v", expected, err)
+			}
+
+			if hasResult {
+				t.Error("expected no result")
+			}
+
+			if count := len(requests.all()); count != 1 {
+				t.Errorf("expected the decoder to run for one request, got %d", count)
+			}
+		})
 	}
 }

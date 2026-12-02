@@ -77,6 +77,9 @@ func getAuditLogMethods() map[string]APIMethod {
 			Action:             "organization/audit-logs/export",
 			Method:             http.MethodGet,
 			ResponseDecodeFunc: decodeStringValue,
+			// The file holds personal data and the API records every export. It is not kept
+			// in the response cache and a repeated export is not answered from it.
+			NoCache: true,
 		},
 	}
 }
@@ -170,8 +173,12 @@ type AuditLogUser struct {
 // ListAuditLogUsersContext returns it. The API accepts up to 100 performers.
 //
 // The performers are sent as one parameter each, because a value can contain a comma. A
-// performers filter that params holds already is replaced. Without values the returned copy
-// has no performers filter.
+// performers filter that params holds already is replaced.
+//
+// A call without values clears the filter, it does not select nobody: the returned copy
+// has no performers filter and the API returns the events of all performers. Check that
+// the list is not empty before the call when the values come from a search, otherwise a
+// search without a match lists the events of everybody.
 //
 // A single performer can be passed as the plain "performers" parameter as well.
 func WithAuditLogPerformers(params map[string]string, filterValues ...string) map[string]string {
@@ -284,7 +291,9 @@ func (api *API) ListAuditLogUsersContext(ctx context.Context, params map[string]
 // In the "csv" and "txt" formats all times are in UTC. The "json" format carries the times
 // as the list returns them, with their offset.
 //
-// The API records the export in the audit log, as an event with the action "export".
+// The API records the export in the audit log, as an event with the action "export". Every
+// call reaches the API: an export is not answered from the response cache and the file is
+// not stored in it, with caching enabled as well.
 //
 // The file is read into memory as a whole. A large export can take longer than the timeout
 // of the HTTP client, which is 30 seconds by default. Set a client with a longer timeout

@@ -91,7 +91,39 @@ It is possible to pass a map of parameters (`map[string]string`) to the `ListAud
 
 The function returns one page. There is no page size that returns all events: the API refuses `-1` and every value above 500. Any other value that is not a whole number above 0 is ignored and the default applies, for `page` as well. Read page after page until a page holds fewer events than the page size. Set `dateFrom` and `dateTo` for that: without them the range ends at the time of each request, so it moves between the pages.
 
-The time range covers at most 31 days. To read a longer period, send one request per month.
+The time range covers at most 31 days. To read a longer period, split it into windows of at most 31 days (one per month, for example) and read every window page by page: keep `dateFrom` and `dateTo` of the window the same for all its pages and stop at the first page that holds fewer events than the page size. One request per window is not enough: it returns the first page only and misses every event after it.
+
+```go
+const pageSize = 500
+
+params := map[string]string{
+    "dateFrom": "2026-01-01",
+    "dateTo":   "2026-01-31",
+    "sort":     "created:asc",
+    "pageSize": strconv.Itoa(pageSize),
+}
+
+var events []myrasec.AuditLogEvent
+
+for page := 1; ; page++ {
+    params["page"] = strconv.Itoa(page)
+
+    pageEvents, err := api.ListAuditLogEventsContext(ctx, params)
+    if err != nil {
+        log.Fatal(err)
+    }
+
+    events = append(events, pageEvents...)
+
+    if len(pageEvents) < pageSize {
+        break
+    }
+}
+```
+
+The example reads the oldest event first. With the default order an event that is written while the pages are read moves every later event one position down, so the last event of a page comes again on the next one. That matters for a window that includes the present.
+
+The alternative is one [export](#export) per window: the file holds all events of the window without pages.
 
 The API answers parameters it refuses with status 400 and the reasons as violations: a range of more than 31 days, a `dateFrom` after `dateTo`, a date it cannot read, an unknown action or category, a `domainName` or `subDomainName` that is not a plain host name, a `performers` value that is not the `FilterValue` of a performer, more than 100 performers and a page size out of range. The SDK returns them as `*APIError`:
 
@@ -144,18 +176,26 @@ It is possible to pass a map of parameters (`map[string]string`) to the `ListAud
 To read the events of one or more performers, add their `FilterValue` to the parameters with `WithAuditLogPerformers`. The function returns a copy of the passed map:
 
 ```go
+// Without values WithAuditLogPerformers removes the filter. A search that found nobody
+// would list the events of everybody, so it ends here.
+if len(users) == 0 {
+    log.Fatal("no performer matches the search")
+}
+
 values := make([]string, 0, len(users))
 for _, user := range users {
     values = append(values, user.FilterValue)
 }
 
-params := myrasec.WithAuditLogPerformers(map[string]string{"dateFrom": "2026-01-01"}, values...)
+params := myrasec.WithAuditLogPerformers(map[string]string{"dateFrom": "2026-01-01", "dateTo": "2026-01-31"}, values...)
 
 events, err := api.ListAuditLogEventsContext(ctx, params)
 if err != nil {
     log.Fatal(err)
 }
 ```
+
+A call without values clears the filter, it does not select nobody: called without a `FilterValue`, `WithAuditLogPerformers` returns parameters without a performers filter and the API returns the events of all performers. Check that the search found at least one performer before requesting the events, as the example does.
 
 The API accepts up to 100 performers in one request. `WithAuditLogPerformers` sends every performer as a parameter of its own, because the name of a performer can contain a comma. That is the difference to `usernames`, which the API splits at every comma. A user and a support agent with the same name are two performers with two values.
 
@@ -191,4 +231,4 @@ What to know about the export:
 - The file is read into memory as a whole.
 - A large export can take longer than the timeout of the HTTP client, which is 30 seconds by default. Set a client with a longer timeout with `SetHTTPClient` for such an export.
 - The API sends the file while it reads the events. When it fails after the first part was sent, the file ends early and the function returns no error. A `json` file is incomplete then and fails to decode. The other formats do not show it, so prefer `json` when the file has to be complete.
-- With caching enabled, a repeated export within the caching time returns the stored file: the API is not asked again and records no further export.
+- An export always reaches the API, with caching enabled as well: the SDK does not answer it from its response cache and does not keep the file in it.

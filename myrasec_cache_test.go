@@ -2,6 +2,7 @@ package myrasec
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"reflect"
 	"sync"
@@ -239,6 +240,40 @@ func TestCacheServesRepeatedGET(t *testing.T) {
 
 	if got := received(); len(got) != 1 {
 		t.Errorf("Expected the server to receive one GET but got %v", got)
+	}
+}
+
+// TestNoCacheMethodSkipsCache covers both halves of APIMethod.NoCache: the response of a GET
+// of such a method is not stored in the cache and the GET is not answered from an entry the
+// cache holds for its URL.
+func TestNoCacheMethodSkipsCache(t *testing.T) {
+	api, received := cacheTestServer(t)
+	ctx := context.Background()
+
+	definition := api.methods["getDNSRecord"]
+	definition.Action = fmt.Sprintf(definition.Action, 1, 5)
+	definition.NoCache = true
+
+	if _, err := api.call(ctx, definition, map[string]string{}); err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+
+	if len(api.cache) != 0 {
+		t.Errorf("Expected the response not to be stored in the cache but got %d entries", len(api.cache))
+	}
+
+	// The read of the cacheable method leaves an entry for the same URL in the cache.
+	if _, err := api.GetDNSRecordContext(ctx, 1, 5); err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+
+	if _, err := api.call(ctx, definition, map[string]string{}); err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+
+	want := []string{"GET /domain/1/dns-records/5", "GET /domain/1/dns-records/5", "GET /domain/1/dns-records/5"}
+	if got := received(); !reflect.DeepEqual(got, want) {
+		t.Errorf("Expected the server to receive %v but got %v", want, got)
 	}
 }
 
