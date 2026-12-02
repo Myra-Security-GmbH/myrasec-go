@@ -147,9 +147,11 @@ type SSLCertificateValidationPendingCheck struct {
 // sslCertificateValidationMessage is an entry of the violation or warning list of the
 // validation answer: the text of the finding with the same code and field.
 type sslCertificateValidationMessage struct {
-	PropertyPath string `json:"propertyPath"`
-	Code         string `json:"code"`
-	Message      string `json:"message"`
+	PropertyPath string                             `json:"propertyPath"`
+	Code         string                             `json:"code"`
+	Message      string                             `json:"message"`
+	Translations map[string]string                  `json:"translations"`
+	Parameters   SSLCertificateValidationParameters `json:"parameters"`
 }
 
 // decodeSSLCertificateValidationResponse decodes the answer of the validation call.
@@ -176,10 +178,15 @@ func decodeSSLCertificateValidationResponse(resp *http.Response, _ APIMethod) (a
 
 		violations := make([]*Violation, 0, len(envelope.ViolationList))
 		for _, violation := range envelope.ViolationList {
-			violations = append(violations, &Violation{Path: violation.PropertyPath, Message: violation.Message})
+			violations = append(violations, &Violation{Path: violation.PropertyPath, Message: violation.Message, Code: violation.Code, Translations: violation.Translations, Parameters: violation.Parameters})
 		}
 
-		return nil, newAPIErrorFromEnvelope(resp.StatusCode, envelope.ErrorMessage, violations)
+		apiErr := newAPIErrorFromEnvelope(resp.StatusCode, envelope.ErrorMessage, violations)
+		for _, warning := range envelope.WarningList {
+			apiErr.Warnings = append(apiErr.Warnings, &Warning{Path: warning.PropertyPath, Message: warning.Message, Code: warning.Code, Translations: warning.Translations, Parameters: warning.Parameters})
+		}
+
+		return nil, apiErr
 	}
 
 	result := envelope.Data[0]
