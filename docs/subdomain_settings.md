@@ -199,11 +199,11 @@ With `csp_nonce` on, the CDN replaces the PSK (`csp_nonce_psk`) in the `Content-
 Only text responses whose `Content-Security-Policy` header contains the PSK are changed. Every other response is delivered unchanged, PSK included:
 
 - a response whose `Content-Security-Policy` header does not contain the PSK, even when the body does,
-- a PSK that is only in another header, such as `Content-Security-Policy-Report-Only`,
+- a PSK in any other header, such as `Content-Security-Policy-Report-Only`. Such a header is never changed, also in a response whose `Content-Security-Policy` header is changed: with the PSK in both headers, visitors get a new nonce in `Content-Security-Policy` and the PSK unchanged in `Content-Security-Policy-Report-Only`,
 - a response that is not text,
 - a request over plain HTTP: only HTTPS responses are changed.
 
-A PSK that reached a visitor unchanged counts as compromised (see [Sensitivity](#sensitivity)), so the origin should send the PSK only in responses that the CDN changes. The API accepts both settings only where the CSP nonce feature is enabled. Elsewhere a read leaves them out, so the fields stay `nil`, and a request that writes one of them is refused as a whole with the violation `Unknown attribute`: the other settings of the same request are not saved either.
+A PSK that reached a visitor unchanged counts as compromised (see [Sensitivity](#sensitivity)), so the origin should send the PSK only in the `Content-Security-Policy` header and the body of responses that the CDN changes, never in another header. The API accepts both settings only where the CSP nonce feature is enabled. Elsewhere a read leaves them out, so the fields stay `nil`, and a request that writes one of them is refused as a whole with the violation `Unknown attribute`: the other settings of the same request are not saved either.
 
 Both settings inherit independently from the tag and the domain (`ALL-<domainId>.`): a subdomain can switch the replacement on and use the domain's PSK.
 
@@ -233,7 +233,7 @@ _, ownPSK := configured["csp_nonce_psk"]
 | key omitted | unchanged | unchanged |
 | `true` / `false` | on / off on this level | - |
 | a PSK | - | set or rotated on this level |
-| `nil` (partial update only) | back to inherit | back to inherit |
+| `nil` (partial update only) | back to inherit | back to inherit (see the refusals below) |
 | `""` | refused by the API | back to inherit (see the refusals below) |
 
 Switching off keeps the PSK. Use `UpdateSettingsPartialContext` (or `UpdateTagSettingsPartialContext`): it sends only the keys of the map, so other settings stay as they are, and `nil` sends a subdomain back to inherit.
@@ -263,7 +263,12 @@ _, err = api.UpdateSettingsPartialContext(ctx, map[string]any{"csp_nonce": true,
 
 ### PSK format and validation
 
-A PSK starts and ends with `!` and has 8 to 126 characters of `a-z`, `0-9`, `_`, `,` and `-` in between (`myrasec.CSPNoncePSKPattern`). The whole value has to match: it is neither trimmed nor lowercased. The update functions check a PSK before they send anything and return `myrasec.ErrInvalidCSPNoncePSK` for an invalid one; `nil` and `""` are not checked, because they remove the PSK. A partial update checks the value as it is sent, after JSON encoding, so pointers, `json.RawMessage` and types with their own `MarshalJSON` or `MarshalText` are judged by what goes over the wire. A value that is not sent as a JSON string or `null` is refused with `myrasec.ErrInvalidCSPNoncePSKType`, which names its Go type. `myrasec.ValidateCSPNoncePSK` runs the same check on its own. The error never contains the PSK.
+A PSK starts and ends with `!` and has 8 to 126 characters of `a-z`, `0-9`, `_`, `,` and `-` in between (`myrasec.CSPNoncePSKPattern`). The whole value has to match: it is neither trimmed nor lowercased. The update functions check a PSK before they send anything and return `myrasec.ErrInvalidCSPNoncePSK` for an invalid one; `nil` and `""` are not checked, because they remove the PSK. A partial update encodes `csp_nonce_psk` once, checks the encoded value and sends exactly those bytes, so pointers, `json.RawMessage` and types with their own `MarshalJSON` or `MarshalText` are judged by what goes over the wire. That has two consequences:
+
+- A value that encodes to a JSON string is checked as that string, so a `[]byte` (sent as base64) or a `time.Time` (sent as a timestamp) gets `myrasec.ErrInvalidCSPNoncePSK`.
+- A value that encodes to `null`, such as a nil pointer, a nil slice or a nil map, sends the level back to inherit.
+
+A value that cannot be encoded or is not sent as a JSON string or `null` is refused with `myrasec.ErrInvalidCSPNoncePSKType`, which names its Go type. The encoder's own error is not passed on, because it can contain the value. `myrasec.ValidateCSPNoncePSK` runs the same check on its own. The error never contains the PSK.
 
 The API also refuses, as an `*myrasec.APIError` with violations:
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 )
 
@@ -38,21 +39,27 @@ func (s *Settings) validateCSPNoncePSK() error {
 	return validateCSPNoncePSKValue(s.CSPNoncePSK)
 }
 
-func validatePartialCSPNoncePSK(settings map[string]any) error {
+func encodePartialSettings(settings map[string]any) ([]byte, error) {
 	value, ok := settings["csp_nonce_psk"]
 	if !ok {
-		return nil
+		return json.Marshal(settings)
 	}
 
-	encoded, err := json.Marshal(value)
+	encodedPSK, err := json.Marshal(value)
 	if err != nil {
-		return fmt.Errorf("%w, got %T", ErrInvalidCSPNoncePSKType, value)
+		return nil, fmt.Errorf("%w, got %T", ErrInvalidCSPNoncePSKType, value)
 	}
 	var psk *string
-	if err := json.Unmarshal(encoded, &psk); err != nil {
-		return fmt.Errorf("%w, got %T", ErrInvalidCSPNoncePSKType, value)
+	if err := json.Unmarshal(encodedPSK, &psk); err != nil {
+		return nil, fmt.Errorf("%w, got %T", ErrInvalidCSPNoncePSKType, value)
 	}
-	return validateCSPNoncePSKValue(psk)
+	if err := validateCSPNoncePSKValue(psk); err != nil {
+		return nil, err
+	}
+
+	checked := maps.Clone(settings)
+	checked["csp_nonce_psk"] = json.RawMessage(encodedPSK)
+	return json.Marshal(checked)
 }
 
 func validateCSPNoncePSKValue(psk *string) error {

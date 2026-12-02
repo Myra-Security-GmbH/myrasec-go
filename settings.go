@@ -133,7 +133,7 @@ type Settings struct {
 
 	// CSPNoncePSK is the placeholder the origin sends instead of a real nonce.
 	// It is sensitive: whoever knows it can make the edge insert a valid nonce.
-	CSPNoncePSK *string `json:"csp_nonce_psk,omitempty" jsonschema:"The placeholder the origin uses instead of a nonce, replaced by the edge when csp_nonce is on. Format: '!' + 8 to 126 characters of a-z, 0-9, '_', ',' or '-' + '!'. Sensitive: never log it. An empty string removes it from this level."`
+	CSPNoncePSK *string `json:"csp_nonce_psk,omitempty" jsonschema:"The placeholder the origin uses instead of a nonce. When csp_nonce is on, the CDN replaces it in the Content-Security-Policy header and in the body of text responses over HTTPS whose Content-Security-Policy header contains it; every other header and response keeps it unchanged. Format: '!' + 8 to 126 characters of a-z, 0-9, '_', ',' or '-' + '!'. Sensitive: never log it. An empty string removes it from this level."`
 
 	// DiffieHellmanExchange defines the bit size of DH parameters.
 	// Note: Java 6/7 clients do not support >1024 bits.
@@ -391,14 +391,15 @@ func (api *API) UpdateSettingsPartialContext(ctx context.Context, settings map[s
 		return nil, fmt.Errorf("passed action [%s] is not supported", "updateSettingsPartial")
 	}
 
-	if err := validatePartialCSPNoncePSK(settings); err != nil {
+	body, err := encodePartialSettings(settings)
+	if err != nil {
 		return nil, err
 	}
 
 	definition := api.methods["updateSettingsPartial"]
 	definition.Action = fmt.Sprintf(definition.Action, domainId, subDomainName)
 
-	result, err := api.call(ctx, definition, settings)
+	result, err := api.call(ctx, definition, body)
 	if err != nil {
 		return nil, err
 	}
