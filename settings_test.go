@@ -26,6 +26,8 @@ func TestListSettings(t *testing.T) {
 				"cache_enabled": true,
 				"cache_revalidate": false,
 				"client_max_body_size": 10,
+				"csp_nonce": true,
+				"csp_nonce_psk": "!my-placeholder-123!",
 				"diffie_hellman_exchange": 2048,
 				"disable_forwarded_for": true,
 				"enable_origin_sni": false,
@@ -141,6 +143,14 @@ func TestListSettings(t *testing.T) {
 
 	if settings.ClientMaxBodySize != 10 {
 		t.Errorf("Expected to get Setting with ClientMaxBodySize [%d] but got [%d]", 10, settings.ClientMaxBodySize)
+	}
+
+	if settings.CSPNonce == nil || *settings.CSPNonce != true {
+		t.Errorf("Expected to get Setting with CSPNonce [%t] but got [%s]", true, boolPtrStr(settings.CSPNonce))
+	}
+
+	if settings.CSPNoncePSK == nil || *settings.CSPNoncePSK != "!my-placeholder-123!" {
+		t.Errorf("Expected to get Setting with CSPNoncePSK [%s] but got %s", "!my-placeholder-123!", stringPtrStr(settings.CSPNoncePSK))
 	}
 
 	if settings.DiffieHellmanExchange != 2048 {
