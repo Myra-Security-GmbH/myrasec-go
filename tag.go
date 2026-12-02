@@ -78,8 +78,8 @@ type Tag struct {
 	Name string `json:"name" jsonschema:"The unique name of the tag used for identification."`
 
 	// Type defines the functional category of the tag.
-	// Valid values are: CONFIG, WAF, CACHE, RATE_LIMIT, INFORMATION.
-	Type string `json:"type" jsonschema:"The category/type of the tag. Valid values: 'CONFIG', 'WAF', 'CACHE', 'RATE_LIMIT', 'INFORMATION'."`
+	// Valid values are: CONFIG, WAF, CACHE, INFORMATION.
+	Type string `json:"type" jsonschema:"The category/type of the tag. Valid values: 'CONFIG', 'WAF', 'CACHE', 'INFORMATION'."`
 
 	// Assignments lists the domains or subdomains linked to this tag.
 	Assignments []TagAssignment `json:"assignments" jsonschema:"List of resources (domains/subdomains) assigned to this tag."`
@@ -91,6 +91,10 @@ type Tag struct {
 	// Global indicates if the tag is a system-wide predefined tag.
 	// Global tags cannot be renamed or modified; only assignments can be changed.
 	Global bool `json:"global,omitempty" jsonschema:"If true, this is a system-managed global tag. The tag definition (Name, Type) is read-only/immutable. You can only modify the 'assignments' list."`
+
+	// Comment is a free text note on the tag. The API writes it on create and on every
+	// update: an update without it removes the stored comment.
+	Comment string `json:"comment,omitempty" jsonschema:"A free text note on the tag. Written on create and on every update: an update without it removes the stored comment."`
 }
 
 // TagAssignment represents the link between a Tag and a specific resource (Domain or Subdomain).
