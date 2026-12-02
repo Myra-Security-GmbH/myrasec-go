@@ -239,4 +239,6 @@ for _, c := range certs {
 The function accepts the parameters `search`, `page` and `pageSize` like `ListSSLProviderCredentialsContext`.
 
 ## Error handling
-See [Error handling](./ssl_certificate_request.md#error-handling) of the certificate requests. In addition to the causes listed there, HTTP 403 is returned when the API user is neither a member of the root user group nor an organization administrator.
+See [Error handling](./ssl_certificate_request.md#error-handling) of the certificate requests. In addition to the causes listed there, every operation except [List names](#list-names) answers with HTTP 403 when the API user is neither a member of the root user group nor an organization administrator.
+
+List names has its own requirements: the organization needs the `Myra-Certificate` feature and the user needs read access to managed certificate requests. It answers with HTTP 403 when one of the two is missing. A member of a sub group with that access gets the list.
