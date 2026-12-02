@@ -17,6 +17,19 @@ func getMaintenanceMethods() map[string]APIMethod {
 			Method: http.MethodGet,
 			Result: []Maintenance{},
 		},
+		"listMaintenancesForDomain": {
+			Name:   "listMaintenancesForDomain",
+			Action: "domain/%d/maintenances",
+			Method: http.MethodGet,
+			Result: []Maintenance{},
+		},
+		"getMaintenance": {
+			Name:               "getMaintenance",
+			Action:             "domain/%d/maintenances/%d",
+			Method:             http.MethodGet,
+			Result:             Maintenance{},
+			ResponseDecodeFunc: decodeSingleElementResponse,
+		},
 		"createMaintenance": {
 			Name:   "createMaintenance",
 			Action: "domain/%d/%s/maintenances",
@@ -108,6 +121,57 @@ func (api *API) ListMaintenancesContext(ctx context.Context, domainId int, subDo
 // Deprecated: use ListMaintenancesContext.
 func (api *API) ListMaintenances(domainId int, subDomainName string, params map[string]string) ([]Maintenance, error) {
 	return api.ListMaintenancesContext(context.Background(), domainId, subDomainName, params)
+}
+
+// ListMaintenancesForDomainContext returns the maintenance pages of all subdomains of a domain.
+//
+// The optional params are "search" (matches the content of a maintenance page),
+// "presentAndFuture" ("true" returns the maintenance pages whose end date lies in the future,
+// "false" the ones whose end date lies in the past), "page" and "pageSize".
+// A maintenance page without an end date is in neither result.
+// The API returns one page per request: the first 50 entries without paging params, all
+// entries with a "pageSize" of "-1".
+func (api *API) ListMaintenancesForDomainContext(ctx context.Context, domainId int, params map[string]string) ([]Maintenance, error) {
+	if _, ok := api.methods["listMaintenancesForDomain"]; !ok {
+		return nil, fmt.Errorf("passed action [%s] is not supported", "listMaintenancesForDomain")
+	}
+
+	definition := api.methods["listMaintenancesForDomain"]
+	definition.Action = fmt.Sprintf(definition.Action, domainId)
+
+	result, err := api.call(ctx, definition, params)
+	if err != nil {
+		return nil, err
+	}
+
+	res, ok := result.(*[]Maintenance)
+	if !ok {
+		return nil, fmt.Errorf("unexpected result type %T", result)
+	}
+	return *res, nil
+}
+
+// GetMaintenanceContext returns the maintenance page with the given identifier.
+// The API answers an ID it does not find for the domain with an error (status 403). That
+// includes the maintenance page of another domain.
+func (api *API) GetMaintenanceContext(ctx context.Context, domainId int, maintenanceId int) (*Maintenance, error) {
+	if _, ok := api.methods["getMaintenance"]; !ok {
+		return nil, fmt.Errorf("passed action [%s] is not supported", "getMaintenance")
+	}
+
+	definition := api.methods["getMaintenance"]
+	definition.Action = fmt.Sprintf(definition.Action, domainId, maintenanceId)
+
+	result, err := api.call(ctx, definition, map[string]string{})
+	if err != nil {
+		return nil, err
+	}
+
+	res, ok := result.(*Maintenance)
+	if !ok {
+		return nil, fmt.Errorf("unexpected result type %T", result)
+	}
+	return res, nil
 }
 
 // CreateMaintenanceContext creates a new maintenance page for the passed subdomain (name) using the MYRA API

@@ -69,6 +69,39 @@ It is possible to pass a map of parameters (`map[string]string`) to the `ListMai
 
 
 
+### All maintenance pages of a domain
+`ListMaintenancesForDomainContext` returns the maintenance pages of all subdomains of a domain in one list.
+
+```go
+pages, err := api.ListMaintenancesForDomainContext(ctx, domainId, map[string]string{"presentAndFuture": "true"})
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+It is possible to pass a map of parameters (`map[string]string`) to the `ListMaintenancesForDomainContext` function.
+
+| name | description | default |
+|---|---|---|
+| `search` | Filter by the specified search query, matched against the content of the maintenance page | null |
+| `presentAndFuture` | `true` returns the maintenance pages whose end date lies in the future, `false` the ones whose end date lies in the past. A maintenance page without an end date is in neither result. The API ignores any other value | all |
+| `page` | Specify the page of the result | 1 |
+| `pageSize` | Specify the amount of results in the response. `-1` returns all entries on one page | 50 |
+
+The function returns one page. Without `pageSize` that is the first 50 entries.
+
+### A single maintenance page
+`GetMaintenanceContext` returns a maintenance page by its ID and the ID of its domain.
+
+```go
+page, err := api.GetMaintenanceContext(ctx, domainId, maintenanceId)
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+The API answers an ID it does not find for the domain with status 403, the function returns it as `*APIError`. That includes the maintenance page of another domain.
+
 ## Update
 Updating a maintenance page is very similar to creating a new one. The main difference is that an update will need the "id" and "modified" attributes to identify the version of the object you are trying to update.
 

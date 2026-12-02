@@ -31,6 +31,7 @@ func initializeMethods() map[string]APIMethod {
 		getAPITokenMethods(),
 		getCacheClearMethods(),
 		getCacheSettingMethods(),
+		getCustomConfigurationMethods(),
 		getDNSRecordMethods(),
 		getDomainMethods(),
 		getDomainVerificationMethods(),
