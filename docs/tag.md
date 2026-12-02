@@ -84,6 +84,32 @@ It is possible to pass a map of parameters (`map[string]string`) to the `ListTag
 | `page` | Specify the page of the result | 1 |
 | `pageSize` | Specify the amount of results in the response | 50 |
 
+## List by subdomain
+This listing operation returns the tags that are assigned to one subdomain. The list holds only the tags the user may read: a user who may read some tag types gets the tags of those types, a user without the permission to read tags gets an empty list and no error.
+
+### Example
+```go
+tags, err := api.ListTagsBySubDomainNameContext(ctx, "www.example.com", map[string]string{"type": "WAF"})
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+Pass `ALL-<domainId>` as the name, for example `ALL-1234`, to get the tags that are assigned to a whole domain.
+
+| name | description | default |
+|---|---|---|
+| `type` | Only tags of this type: `CONFIG`, `WAF`, `CACHE` or `INFORMATION` | all types |
+| `search` | Filter by the specified search query | null |
+| `page` | Specify the page of the result | 1 |
+| `pageSize` | Specify the amount of results in the response | 50 |
+| `global` | Set it to `true` to get the predefined global tags that are assigned instead of the tags of the organization | not set |
+
+- The list holds the tags that are assigned to the subdomain itself. Tags the subdomain inherits from its domain are not part of it: list them with `ALL-<domainId>`.
+- The tags of the list come without their assignments, `Assignments` is empty. `GetTagContext` returns a tag with its assignments.
+- The API reads every value of `global` except `0` and an empty one as true, `false` too. Leave the parameter out for the tags of the organization.
+- A name that only consists of digits is not a subdomain name. The API reads it as the ID of a tag, so the function returns an error and sends no request. The same applies to an empty name.
+
 ## Read
 The read operation returns a single Tag by it's ID
 ```go

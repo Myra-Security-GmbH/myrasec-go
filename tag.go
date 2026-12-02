@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/Myra-Security-GmbH/myrasec-go/v2/pkg/types"
 )
@@ -21,6 +22,12 @@ func getTagMethods() map[string]APIMethod {
 		"listTags": {
 			Name:   "listTags",
 			Action: "tags",
+			Method: http.MethodGet,
+			Result: []Tag{},
+		},
+		"listTagsBySubDomainName": {
+			Name:   "listTagsBySubDomainName",
+			Action: "tags/%s",
 			Method: http.MethodGet,
 			Result: []Tag{},
 		},
@@ -166,6 +173,46 @@ func (api *API) ListTagsContext(ctx context.Context, params map[string]string) (
 // Deprecated: use ListTagsContext.
 func (api *API) ListTags(params map[string]string) ([]Tag, error) {
 	return api.ListTagsContext(context.Background(), params)
+}
+
+// ListTagsBySubDomainNameContext returns the tags that are assigned to the subdomain with the
+// given name, for example "www.example.com". Pass "ALL-<domainId>" for the tags that are
+// assigned to a whole domain. Tags a subdomain only inherits from its domain are not part
+// of the list of the subdomain.
+//
+// Supported parameters are type (one tag type), search, page, pageSize and global. The list
+// holds the tags of the organization. With global set to "true" it holds the predefined
+// global tags instead. Leave global out otherwise: the API reads every value except "0" and
+// "" as true, "false" too.
+//
+// The list holds only the tags the caller may read. A caller without the permission to read
+// tags gets an empty list, not an error.
+//
+// The tags of a list come without their assignments. GetTagContext returns them.
+func (api *API) ListTagsBySubDomainNameContext(ctx context.Context, subDomainName string, params map[string]string) ([]Tag, error) {
+	if _, ok := api.methods["listTagsBySubDomainName"]; !ok {
+		return nil, fmt.Errorf("passed action [%s] is not supported", "listTagsBySubDomainName")
+	}
+
+	// The API reads a name that is a number as the ID of a tag and answers with that tag.
+	// An empty name is refused here as well.
+	if strings.Trim(subDomainName, "0123456789") == "" {
+		return nil, fmt.Errorf("[%s] is not a subdomain name", subDomainName)
+	}
+
+	definition := api.methods["listTagsBySubDomainName"]
+	definition.Action = fmt.Sprintf(definition.Action, subDomainName)
+
+	result, err := api.call(ctx, definition, params)
+	if err != nil {
+		return nil, err
+	}
+
+	res, ok := result.(*[]Tag)
+	if !ok {
+		return nil, fmt.Errorf("unexpected result type %T", result)
+	}
+	return *res, nil
 }
 
 // CreateTagContext creates a new tag using the MYRA API
