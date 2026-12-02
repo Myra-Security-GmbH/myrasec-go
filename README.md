@@ -78,6 +78,7 @@ func main() {
 - [User](./docs/user.md)
 - [User Group](./docs/usergroup.md)
 - [Permission](./docs/permission.md)
+- [Audit log](./docs/audit_log.md)
 - [VHost](./docs/vhost.md)
 
 ## Release
