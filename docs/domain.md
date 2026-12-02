@@ -25,7 +25,7 @@ type Domain struct {
 | `Paused` | bool | Shows if the domain is currently in pause mode. |
 | `PausedUntil` | *types.DateTime | Shows the date when Myra protection will be reactivated automatically. |
 | `Reversed` | bool | Indicates whether the domain is reversed. |
-| `Verified` | *bool | Shows whether the ownership of the domain is verified. A domain that is not verified (`false`) is stored but not published and gets no certificates, no statistics and no cache clears. A domain is created this way when its name overlaps with a domain of another account; the support can also revoke the verification of an existing domain. The dashboard shows the reason and what resolves it (a TXT record or the support). Read-only, ignored on writes. `IsPendingVerification()` reports the state; it is `false` when the API did not return the attribute. |
+| `Verified` | *bool | Shows whether the ownership of the domain is verified. A domain that is not verified (`false`) is stored but not published and gets no certificates, no statistics and no cache clears. A domain is created this way when its name overlaps with a domain of another account; the support can also revoke the verification of an existing domain. The dashboard shows the reason and what resolves it (a TXT record or the support). Read-only, ignored on writes. `IsPendingVerification()` reports the state; it is `false` when the API did not return the attribute. The reason and the TXT record are part of the [verification status](./domain_verification.md). |
 
 
 ## Create
