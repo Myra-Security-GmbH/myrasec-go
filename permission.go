@@ -153,6 +153,10 @@ type ObjectPermission struct {
 
 	// Value is an optional auxiliary value carried with the permission.
 	Value string `json:"value,omitempty" jsonschema:"An optional auxiliary value carried with the permission."`
+
+	// TagType is the type of the tag when the permission belongs to a tag, for example
+	// "WAF". Empty for every other permission. Read-only.
+	TagType string `json:"tagType,omitempty" jsonschema:"The type of the tag when the permission belongs to a tag, for example 'WAF'. Read-only."`
 }
 
 // PermissionCheckResult represents the response of a permission check call.

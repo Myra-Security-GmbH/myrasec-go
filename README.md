@@ -43,7 +43,9 @@ func main() {
 ## Documentation
 - [Setup](./docs/setup.md)
 - [Domain](./docs/domain.md)
+- [Domain verification](./docs/domain_verification.md)
 - [DNS record](./docs/dns_record.md)
+- [Replication DNS zone](./docs/replication_dns_zone.md)
 - [Cache setting](./docs/cache_setting.md)
 - [Custom configuration](./docs/custom_configuration.md)
 - [Subdomain settings](./docs/subdomain_settings.md)
@@ -63,6 +65,7 @@ func main() {
 - [Tag WAF rule](./docs/tag_wafrule.md)
 - [Tag Information](./docs/tag_information.md)
 - [Statistics](./docs/statistics.md)
+- [Statistics reports](./docs/statistics_reports.md)
 - [CacheClear](./docs/cacheclear.md)
 - [General Domain settings](./docs/general_domain_settings.md)
 - [WAF](./docs/waf.md)

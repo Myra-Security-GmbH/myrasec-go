@@ -12,6 +12,8 @@ type WAFRule struct {
 	Uuid          string          `json:"uuid,omitempty"`
 	RuleType      string          `json:"ruleType"`
 	SubDomainName string          `json:"subDomainName"`
+	VHostID       int             `json:"vhostId,omitempty"`
+	CopiedFrom    int             `json:"copiedFrom,omitempty"`
 	Sort          int             `json:"sort"`
 	Sync          bool            `json:"sync"`
 	Template      bool            `json:"template"`
@@ -34,6 +36,8 @@ type WAFRule struct {
 | `Uuid` | string | System-assigned unique string identifier (UUID). Read-only. |
 | `RuleType` | string | The type classification of the rule (e.g., 'custom_rule'). |
 | `SubDomainName` | string | The FQDN of the subdomain this rule belongs to. Immutable; usually inferred from the URL parameter. |
+| `VHostID` | int | The ID of the subdomain (VHost) the rule belongs to. The API fills it for a rule of a subdomain. Read-only, the API ignores it on writes. |
+| `CopiedFrom` | int | Marks the rule as a copy of another rule: it holds the ID of that rule. The API reads it on create only and stores the value as it is sent. An update does not change it. |
 | `Sort` | int | Defines the sorting of WAFRules. |
 | `Sync` | bool | If true, the rule will be propagated to the edge nodes after create/update. Typically set to true. |
 | `Template` | bool | If true, this rule is a template and not directly applied to traffic. |

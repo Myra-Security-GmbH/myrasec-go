@@ -20,6 +20,62 @@ func getStatisticsMethods() map[string]APIMethod {
 			Result:             Statistics{},
 			ResponseDecodeFunc: decodeStatisticsResponse,
 		},
+		"getStatisticsTotals": {
+			Name:               "getStatisticsTotals",
+			Action:             "statistics/total-domain-requests/%d/%d",
+			Method:             http.MethodGet,
+			Result:             StatisticsTotals{},
+			ResponseDecodeFunc: decodeStatisticsReport[StatisticsTotals],
+		},
+		"getStatisticsTotalsFiltered": {
+			Name:               "getStatisticsTotalsFiltered",
+			Action:             "statistics/total-domain-requests/%d/%d",
+			Method:             http.MethodPost,
+			Result:             StatisticsTotals{},
+			ResponseDecodeFunc: decodeStatisticsReport[StatisticsTotals],
+		},
+		"getStatisticsTraffic": {
+			Name:               "getStatisticsTraffic",
+			Action:             "statistics/total-domain-traffic/%d/%d",
+			Method:             http.MethodGet,
+			Result:             StatisticsTraffic{},
+			ResponseDecodeFunc: decodeStatisticsReport[StatisticsTraffic],
+		},
+		"listStatisticsStatusCodes": {
+			Name:               "listStatisticsStatusCodes",
+			Action:             "statistics/http-status-codes/%d/%d",
+			Method:             http.MethodPost,
+			Result:             []StatisticsStatusCode{},
+			ResponseDecodeFunc: decodeStatisticsReport[[]StatisticsStatusCode],
+		},
+		"listStatisticsTopURLs": {
+			Name:               "listStatisticsTopURLs",
+			Action:             "statistics/top-urls/%d/%d",
+			Method:             http.MethodPost,
+			Result:             []StatisticsURL{},
+			ResponseDecodeFunc: decodeStatisticsReport[[]StatisticsURL],
+		},
+		"listStatisticsCachedURLs": {
+			Name:               "listStatisticsCachedURLs",
+			Action:             "statistics/cached-urls/%d/%d",
+			Method:             http.MethodPost,
+			Result:             []StatisticsURL{},
+			ResponseDecodeFunc: decodeStatisticsReport[[]StatisticsURL],
+		},
+		"listStatisticsCountries": {
+			Name:               "listStatisticsCountries",
+			Action:             "statistics/world-map/%d/%d/%s/%s",
+			Method:             http.MethodPost,
+			Result:             []StatisticsCountry{},
+			ResponseDecodeFunc: decodeStatisticsReport[[]StatisticsCountry],
+		},
+		"getStatisticsHistogram": {
+			Name:               "getStatisticsHistogram",
+			Action:             "statistics/histogram/%d/%d/%s/%s/%d/%d",
+			Method:             http.MethodPost,
+			Result:             StatisticsHistogram{},
+			ResponseDecodeFunc: decodeStatisticsReport[StatisticsHistogram],
+		},
 	}
 }
 

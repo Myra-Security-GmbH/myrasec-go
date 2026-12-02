@@ -89,6 +89,10 @@ type Maintenance struct {
 
 	// FQDN is the fully qualified domain name this maintenance applies to.
 	FQDN string `json:"fqdn" jsonschema:"The Fully Qualified Domain Name (FQDN) to apply maintenance mode to (e.g., 'www.example.com')."`
+
+	// VHostID is the ID of the subdomain (VHost) the maintenance belongs to. Read-only, the
+	// API ignores it on writes.
+	VHostID int `json:"vhostId,omitempty" jsonschema:"The ID of the subdomain (VHost) the maintenance belongs to. Read-only."`
 }
 
 // ListMaintenancesContext returns a slice containing all maintenance pages for a subdomain
