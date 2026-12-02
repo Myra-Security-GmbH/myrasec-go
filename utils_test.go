@@ -14,6 +14,13 @@ func boolPtrStr(b *bool) string {
 	return fmt.Sprintf("%t", *b)
 }
 
+func stringPtrStr(s *string) string {
+	if s == nil {
+		return "nil"
+	}
+	return fmt.Sprintf("%q", *s)
+}
+
 func TestIntInSlice(t *testing.T) {
 	var result bool
 
@@ -67,6 +74,18 @@ func TestBoolPtr(t *testing.T) {
 	resultFalse := BoolPtr(false)
 	if resultFalse == nil || *resultFalse != false {
 		t.Errorf("Expected BoolPtr(false) to return pointer to false")
+	}
+}
+
+func TestStringPtr(t *testing.T) {
+	result := StringPtr("!my-placeholder-123!")
+	if result == nil || *result != "!my-placeholder-123!" {
+		t.Errorf("Expected StringPtr to return a pointer to the passed value")
+	}
+
+	empty := StringPtr("")
+	if empty == nil || *empty != "" {
+		t.Errorf("Expected StringPtr(\"\") to return a pointer to the empty string")
 	}
 }
 

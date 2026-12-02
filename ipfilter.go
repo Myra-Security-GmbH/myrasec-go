@@ -2,8 +2,12 @@ package myrasec
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"slices"
+	"strings"
 
 	"github.com/Myra-Security-GmbH/myrasec-go/v2/pkg/types"
 )
@@ -42,7 +46,35 @@ func getIPFilterMethods() map[string]APIMethod {
 			Method: http.MethodDelete,
 			Result: IPFilter{},
 		},
+		"exportIPFilters": {
+			Name:               "exportIPFilters",
+			Action:             "domain/%d/ip-filters/%s/export",
+			Method:             http.MethodGet,
+			ResponseDecodeFunc: decodeStringValue,
+		},
+		"importIPFilters": {
+			Name:               "importIPFilters",
+			Action:             "domain/%d/ip-filters/%s/import?type=%s",
+			Method:             http.MethodPost,
+			ResponseDecodeFunc: decodeIPFilterImportResponse,
+		},
 	}
+}
+
+// decodeIPFilterImportResponse decodes the answer of the IP filter import: an envelope
+// without an object. The API reports the entries it refused as violations, with or without
+// the error flag of the envelope, so a violation is returned as an APIError.
+func decodeIPFilterImportResponse(resp *http.Response, definition APIMethod) (any, error) {
+	res, err := decodeBaseResponse(resp)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(res.ViolationList) > 0 {
+		return nil, newAPIErrorFromEnvelope(resp.StatusCode, res.ErrorMessage, res.ViolationList)
+	}
+
+	return nil, nil
 }
 
 // IPFilter represents an access control rule for a specific subdomain.
@@ -215,4 +247,110 @@ func (api *API) DeleteIPFilterContext(ctx context.Context, filter *IPFilter, dom
 // Deprecated: use DeleteIPFilterContext.
 func (api *API) DeleteIPFilter(filter *IPFilter, domainId int, subDomainName string) (*IPFilter, error) {
 	return api.DeleteIPFilterContext(context.Background(), filter, domainId, subDomainName)
+}
+
+// ipFilterTypes are the values the API knows as the type of an IP filter. ALLOWLIST, BLOCKLIST
+// and ALLOWLIST_REQUEST_LIMITER are other names for WHITELIST, BLACKLIST and
+// WHITELIST_REQUEST_LIMITER.
+var ipFilterTypes = []string{
+	"WHITELIST",
+	"BLACKLIST",
+	"WHITELIST_REQUEST_LIMITER",
+	"ALLOWLIST",
+	"BLOCKLIST",
+	"ALLOWLIST_REQUEST_LIMITER",
+}
+
+// checkIPFilterType returns an error for a type the API does not know. The export and the
+// import do not refuse such a type themselves: they stop filtering by type instead.
+func checkIPFilterType(filterType string) error {
+	if slices.Contains(ipFilterTypes, filterType) {
+		return nil
+	}
+
+	return fmt.Errorf("[%s] is not an IP filter type, expected one of %s", filterType, strings.Join(ipFilterTypes, ", "))
+}
+
+// ExportIPFiltersContext returns the IP filters of a subdomain as a CSV file.
+//
+// filterType limits the export to one type: BLACKLIST, WHITELIST or
+// WHITELIST_REQUEST_LIMITER. The API knows them as BLOCKLIST, ALLOWLIST and
+// ALLOWLIST_REQUEST_LIMITER too. Any other value is refused without a request, because the
+// API ignores a type it does not know and exports the filters of all types then. The file
+// has no column for the type: with an empty filterType the filters of all types are exported
+// and cannot be told apart anymore.
+//
+// The first line holds the column names "IP,Expires on,Comments". Every further line is one
+// filter: the address in CIDR notation, the expire date (empty without one) and the comment.
+// Enabled and disabled filters are exported alike. The API writes the comment as it is, a
+// comma or a quote in it is not escaped.
+func (api *API) ExportIPFiltersContext(ctx context.Context, domainId int, subDomainName string, filterType string) (string, error) {
+	if _, ok := api.methods["exportIPFilters"]; !ok {
+		return "", fmt.Errorf("passed action [%s] is not supported", "exportIPFilters")
+	}
+
+	definition := api.methods["exportIPFilters"]
+	definition.Action = fmt.Sprintf(definition.Action, domainId, subDomainName)
+
+	params := map[string]string{}
+	if filterType != "" {
+		if err := checkIPFilterType(filterType); err != nil {
+			return "", err
+		}
+		params["type"] = filterType
+	}
+
+	result, err := api.call(ctx, definition, params)
+	if err != nil {
+		return "", err
+	}
+
+	csv, ok := result.(string)
+	if !ok {
+		return "", fmt.Errorf("unexpected result type %T", result)
+	}
+
+	return csv, nil
+}
+
+// ImportIPFiltersContext imports IP filters of the type filterType into a subdomain. The
+// type is BLACKLIST, WHITELIST or WHITELIST_REQUEST_LIMITER. The API knows them as BLOCKLIST,
+// ALLOWLIST and ALLOWLIST_REQUEST_LIMITER too. Any other value is refused without a request:
+// the API does not refuse an unknown type, it matches existing filters of all types then and
+// changes them.
+//
+// csv holds one filter per line: the address or range, optionally followed by an expire date
+// and a comment, separated by commas. A line with column names, like the first line of an
+// export, is not allowed.
+//
+// A filter of the same type that exists for the address already is updated: its prefix
+// length, expire date and comment are replaced by the values of the line. Every imported
+// filter is enabled.
+//
+// The API imports line by line. An entry it refuses is not created, all other lines are
+// imported anyway. The returned APIError then has the status code 201 and the violations of
+// the refused entries. The violations do not tell which line they belong to. Their number
+// need not match the number of refused lines. A refused line for a filter that exists
+// already can still change that filter, so read the filters after such an error.
+func (api *API) ImportIPFiltersContext(ctx context.Context, domainId int, subDomainName string, filterType string, csv string) error {
+	if _, ok := api.methods["importIPFilters"]; !ok {
+		return fmt.Errorf("passed action [%s] is not supported", "importIPFilters")
+	}
+
+	// The API answers a request without type with status 400 and no message.
+	if filterType == "" {
+		return errors.New("missing IP filter type for the import")
+	}
+	if err := checkIPFilterType(filterType); err != nil {
+		return err
+	}
+
+	definition := api.methods["importIPFilters"]
+	definition.Action = fmt.Sprintf(definition.Action, domainId, subDomainName, url.QueryEscape(filterType))
+
+	// The CSV is the request body as it is. The request keeps the JSON content type of every
+	// other request: the request signature is calculated with it.
+	_, err := api.call(ctx, definition, []byte(csv))
+
+	return err
 }

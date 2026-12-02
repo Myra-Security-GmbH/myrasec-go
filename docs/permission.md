@@ -13,6 +13,7 @@ type ObjectPermission struct {
     Scopes               []int              `json:"scopes,omitempty"`
     Parents              []ObjectPermission `json:"parents,omitempty"`
     Value                string             `json:"value,omitempty"`
+    TagType              string             `json:"tagType,omitempty"`
 }
 ```
 | Field | Type | Description|
@@ -28,6 +29,7 @@ type ObjectPermission struct {
 | `Scopes` | []int | Identifiers of additional permissions that act as scope restrictions for this permission. |
 | `Parents` | []ObjectPermission | Permissions this one inherits from. Read-only, populated by the server. |
 | `Value` | string | An optional auxiliary value carried with the permission. |
+| `TagType` | string | The type of the tag when the permission belongs to a tag, for example `WAF`. Empty for every other permission. Read-only. |
 
 ```go
 type PermissionCheckResult struct {

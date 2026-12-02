@@ -123,6 +123,15 @@ type WAFRule struct {
 	// Usually set via URL context.
 	SubDomainName string `json:"subDomainName" jsonschema:"The FQDN of the subdomain this rule belongs to. Immutable; usually inferred from the URL parameter."`
 
+	// VHostID is the ID of the subdomain (VHost) the rule belongs to. The API fills it for a
+	// rule of a subdomain. Read-only, the API ignores it on writes.
+	VHostID int `json:"vhostId,omitempty" jsonschema:"The ID of the subdomain (VHost) the rule belongs to. Filled for a rule of a subdomain. Read-only."`
+
+	// CopiedFrom marks the rule as a copy of another rule: it holds the ID of that rule. The
+	// API reads it on create only and stores the value as it is sent. An update does not
+	// change it.
+	CopiedFrom int `json:"copiedFrom,omitempty" jsonschema:"Marks the rule as a copy of another rule: the ID of that rule. Read on create only and stored as it is sent, an update does not change it."`
+
 	// Sort defines the execution order of rules.
 	// Lower numbers are processed first.
 	Sort int `json:"sort" jsonschema:"The execution order/priority. Lower numbers are processed first."`
