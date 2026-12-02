@@ -88,19 +88,28 @@ type Response struct {
 	Domain        []any        `json:"domain,omitempty"`
 }
 
-// Violation defines a violation VO, returned by the MYRA API
+// Violation defines a violation VO, returned by the MYRA API.
+// Code identifies the kind of violation independent of the language of the message. It is set
+// on the validation errors of many endpoints, not only the SSL certificate upload (for example
+// DOMAIN_NAME_REQUIRED when a domain is created without a name), and the API attaches the
+// Translations of the message to such coded violations as well. Parameters are mostly set by the
+// SSL certificate upload. Each field is empty when the API sent none.
 type Violation struct {
-	Path    string `json:"propertypath,omitempty"`
-	Message string `json:"message,omitempty"`
-	// Code identifies the kind of violation independent of the language of the message.
-	// The API sets it for some violations only.
-	Code string `json:"code,omitempty"`
+	Path         string                             `json:"propertyPath,omitempty"`
+	Message      string                             `json:"message,omitempty"`
+	Code         string                             `json:"code,omitempty"`
+	Translations map[string]string                  `json:"translations,omitempty"`
+	Parameters   SSLCertificateValidationParameters `json:"parameters,omitempty"`
 }
 
-// Warning defines a warning VO, returned by the MYRA API
+// Warning defines a warning VO, returned by the MYRA API next to a successful result.
+// It carries the same fields as a Violation; a warning never fails the request.
 type Warning struct {
-	Path    string `json:"path,omitempty"`
-	Message string `json:"message,omitempty"`
+	Path         string                             `json:"propertyPath,omitempty"`
+	Message      string                             `json:"message,omitempty"`
+	Code         string                             `json:"code,omitempty"`
+	Translations map[string]string                  `json:"translations,omitempty"`
+	Parameters   SSLCertificateValidationParameters `json:"parameters,omitempty"`
 }
 
 // APIError is returned when the MYRA API rejects a request, either with a non-successful
@@ -121,6 +130,9 @@ type APIError struct {
 	ErrorMessage string
 	// Violations are the violationList entries of the API response, if the response carried any.
 	Violations []*Violation
+	// Warnings are the warningList entries of the API response. A rejected SSL certificate upload
+	// returns its warnings next to the blocking violations, so they can be shown together.
+	Warnings []*Warning
 	// Body is the raw response body of a non-successful response. It is empty for access
 	// denied responses (the API answers them without a body) and for error envelopes in
 	// successful responses.
@@ -168,6 +180,7 @@ func newAPIError(resp *http.Response) *APIError {
 
 	apiErr.ErrorMessage = res.ErrorMessage
 	apiErr.Violations = res.ViolationList
+	apiErr.Warnings = res.WarningList
 
 	return apiErr
 }
@@ -556,7 +569,10 @@ func decodeBaseResponse(resp *http.Response) (*Response, error) {
 	}
 
 	if res.Error {
-		return nil, newAPIErrorFromEnvelope(resp.StatusCode, res.ErrorMessage, res.ViolationList)
+		apiErr := newAPIErrorFromEnvelope(resp.StatusCode, res.ErrorMessage, res.ViolationList)
+		apiErr.Warnings = res.WarningList
+
+		return nil, apiErr
 	}
 
 	return &res, nil
@@ -567,18 +583,31 @@ func decodeBaseResponse(resp *http.Response) (*Response, error) {
 func formatAPIErrorMessage(errorMessage string, violations []*Violation) string {
 	var msg strings.Builder
 	for _, v := range violations {
-		// Global violations (e.g. "Wrong format for provided dates!") carry no
-		// property path; do not prefix them with a bare colon.
-		if v.Path == "" {
-			fmt.Fprintf(&msg, "%s\n", v.Message)
-			continue
-		}
-		fmt.Fprintf(&msg, "%s: %s\n", v.Path, v.Message)
+		fmt.Fprintf(&msg, "%s\n", formatFinding(v.Path, v.Message, v.Code))
 	}
 	if errorMessage != "" {
 		fmt.Fprintf(&msg, "%s\n", errorMessage)
 	}
 	return msg.String()
+}
+
+// formatFinding renders one violation or warning as "path: message [CODE]". The path is left out
+// for global findings (e.g. "Wrong format for provided dates!") and the code when the API sent none.
+func formatFinding(path, message, code string) string {
+	text := message
+	if path != "" {
+		text = path + ": " + text
+	}
+	if code != "" {
+		text += " [" + code + "]"
+	}
+
+	return text
+}
+
+// String renders the warning as "path: message [CODE]".
+func (w *Warning) String() string {
+	return formatFinding(w.Path, w.Message, w.Code)
 }
 
 // prepareRequest builds an HTTP request bound to ctx from the given API method definition and payload.

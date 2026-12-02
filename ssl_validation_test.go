@@ -244,7 +244,7 @@ func TestValidateSSLCertificateMessagesByField(t *testing.T) {
 func TestValidateSSLCertificateWithoutResult(t *testing.T) {
 	t.Run("error envelope", func(t *testing.T) {
 		api, _ := newTestAPI(t, map[string]testResponse{
-			"POST /domain/5/ssl/certificates/validate": {Status: http.StatusOK, Body: `{"error": true, "errorMessage": "not possible", "violationList": [{"propertyPath": "cert", "message": "This value is not valid."}], "data": []}`},
+			"POST /domain/5/ssl/certificates/validate": {Status: http.StatusOK, Body: `{"error": true, "errorMessage": "not possible", "violationList": [{"propertyPath": "cert", "message": "This value is not valid.", "code": "CERT_INVALID", "translations": {"de": "Dieser Wert ist ungültig."}, "parameters": {"index": 0}}], "warningList": [{"propertyPath": "intermediates", "message": "The chain has no intermediate certificate.", "code": "CHAIN_INTERMEDIATE_MISSING", "parameters": []}], "data": []}`},
 		})
 
 		validation, err := api.ValidateSSLCertificateContext(context.Background(), &SSLCertificate{}, 5)
@@ -255,6 +255,12 @@ func TestValidateSSLCertificateWithoutResult(t *testing.T) {
 		}
 		if apiErr.ErrorMessage != "not possible" || len(apiErr.Violations) != 1 || apiErr.Violations[0].Path != "cert" || apiErr.Violations[0].Message != "This value is not valid." {
 			t.Errorf("Expected the message and the violation of the envelope, got %+v", apiErr)
+		}
+		if v := apiErr.Violations[0]; v.Code != "CERT_INVALID" || v.Translations["de"] != "Dieser Wert ist ungültig." || v.Parameters["index"] != float64(0) {
+			t.Errorf("Expected the code, translations and parameters of the violation, got %+v", v)
+		}
+		if len(apiErr.Warnings) != 1 || apiErr.Warnings[0].Code != "CHAIN_INTERMEDIATE_MISSING" || apiErr.Warnings[0].Path != "intermediates" || apiErr.Warnings[0].Parameters != nil {
+			t.Errorf("Expected the warning of the envelope, got %+v", apiErr.Warnings)
 		}
 		if validation != nil {
 			t.Errorf("Expected no result, got %+v", validation)
