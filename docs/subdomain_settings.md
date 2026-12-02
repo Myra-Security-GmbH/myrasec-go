@@ -7,6 +7,7 @@ type Settings struct {
 	AntibotPostFloodThreshold   int      `json:"antibot_post_flood_threshold,omitempty"`
 	AntibotProofOfWork          *bool    `json:"antibot_proof_of_work,omitempty"`
 	AntibotProofOfWorkThreshold int      `json:"antibot_proof_of_work_threshold,omitempty"`
+	AuthorizationCaching        *bool    `json:"authorization_caching,omitempty"`
 	BalancingMethod             string   `json:"balancing_method,omitempty"`
 	BlockNotWhitelisted         *bool    `json:"block_not_whitelisted,omitempty"`
 	BlockTorNetwork             *bool    `json:"block_tor_network,omitempty"`
@@ -21,6 +22,8 @@ type Settings struct {
 	CDN                         bool     `json:"cdn,omitempty"`
 	ClientMaxBodySize           int      `json:"client_max_body_size,omitempty"`
 	CookieName                  string   `json:"cookie_name,omitempty"`
+	CSPNonce                    *bool    `json:"csp_nonce,omitempty"`
+	CSPNoncePSK                 *string  `json:"csp_nonce_psk,omitempty"`
 	DiffieHellmanExchange       int      `json:"diffie_hellman_exchange,omitempty"`
 	DisableForwardFor           *bool    `json:"disable_forwarded_for,omitempty"`
 	EnableOriginSNI             *bool    `json:"enable_origin_sni,omitempty"`
@@ -31,10 +34,12 @@ type Settings struct {
 	HSTSMaxAge                  int      `json:"hsts_max_age,omitempty"`
 	HSTSPreload                 *bool    `json:"hsts_preload,omitempty"`
 	HTTPOriginPort              int      `json:"http_origin_port,omitempty"`
+	IgnoreJSessionIDCookie      *bool    `json:"ignore_jsessionid_cookie,omitempty"`
 	IgnoreNoCache               *bool    `json:"ignore_nocache,omitempty"`
 	ImageOptimization           *bool    `json:"image_optimization,omitempty"`
 	IPLock                      *bool    `json:"ip_lock,omitempty"`
 	IPv6Active                  *bool    `json:"ipv6_active,omitempty"`
+	KeepImageMetadata           []string `json:"keep_image_metadata,omitempty"`
 	LimitAllowedHTTPMethod      []string `json:"limit_allowed_http_method,omitempty"`
 	LimitTLSVersion             []string `json:"limit_tls_version,omitempty"`
 	LogFormat                   string   `json:"log_format,omitempty"`
@@ -78,6 +83,7 @@ type Settings struct {
 | AntibotPostFloodThreshold | int | This parameter determines the frequency how often the puzzle has to be solved. The higher the value the less likely the puzzle needs to be solved. |
 | AntibotProofOfWork | *bool | Detection of valid clients by using a JavaScript based puzzle. |
 | AntibotProofOfWorkThreshold | int | This parameter determines the frequency how often the puzzle has to be solved. The higher the value the less likely the puzzle needs to be solved. |
+| AuthorizationCaching | *bool | Enables or disables caching of responses to requests with an `Authorization` header. The header is not part of the cache key, so a cached response may be served to clients with different or no credentials. Enable it only if the response is identical for all users. See [Settings of optional features](#settings-of-optional-features). |
 | BalancingMethod | string | Specifies with which method requests are balanced between upstream servers. The default behavior is the round-robin balancing. The value ip_hash will cause Myra to forward the same client IP always to the same upstream server. The value least_conn will cause Myra to forward the request to the upstream server with least connections. |
 | BlockNotWhitelisted | *bool | Block all IPs which are not whitelisted in the IP filter settings. |
 | BlockTorNetwork | *bool | Block traffic from the TOR network. |
@@ -92,6 +98,8 @@ type Settings struct {
 | CDN | bool | ~~Should this subdomain be used as Content Delivery Node (CDN). After enabling the CDN you will be able to create buckets and upload files using the Myra upload API.~~ **NOTE:** This setting is deprecated and has no effect anymore. |
 | ClientMaxBodySize | int | Sets the maximum allowed size of the client request body, specified in the “Content-Length” request header field. |
 | CookieName | string | Specifies the cookie name when balancing_method is cookie_based. |
+| CSPNonce | *bool | Enables or disables the replacement of the CSP nonce PSK with a new random nonce on every delivery. Only text responses whose `Content-Security-Policy` header contains the PSK are changed. Not supported together with Caching 3.x (Brotli). See [CSP nonce settings](#csp-nonce-settings). |
+| CSPNoncePSK | *string | The placeholder (PSK) the origin sends instead of a nonce. Sensitive. See [CSP nonce settings](#csp-nonce-settings). |
 | DiffieHellmanExchange | int | Defines the size of the Diffie-Hellman key exchange parameters in bits. Please, note that Java 6 and 7 do not support Diffie-Hellman parameters larger than 1024 bits. If your server expects to receive connections from java 6 clients and wants to enable PFS, it must provide a DHE parameter of 1024 bits. |
 | DisableForwardFor | *bool | Disable the forwarded for replacement. |
 | EnableOriginSNI | *bool | Enable or disable origin SNI. |
@@ -102,10 +110,12 @@ type Settings struct {
 | HSTSMaxAge | int | Specified how long the HSTS header is valid before the browser has to revalidate. |
 | HSTSPreload | *bool | Allow the domain to be added to the HSTS preload list used by all major browsers (https://hstspreload.appspot.com/). |
 | HTTPOriginPort | int | Allows to set a port for communication with origin via HTTP. |
+| IgnoreJSessionIDCookie | *bool | Enables or disables ignoring the `JSESSIONID` cookie for caching. Responses with a `JSESSIONID` cookie are normally not cached. When enabled, the cookie is ignored and the `Cache-Control` headers of the origin are kept. See [Settings of optional features](#settings-of-optional-features). |
 | IgnoreNoCache | *bool | If activated, no-cache headers (Cache-Control: [private|no-store|no-cache]) will be ignored. |
 | ImageOptimization | *bool | Activate lossless optimization of JPEG and PNG images (recommended setting). |
 | IPLock | *bool | Prevent accidental IP address changes if activated. This setting is only available on "domain level" (general domain settings). |
 | IPv6Active | *bool | Allow connections via IPv6 to your systems. IPv4 connections will be forwarded in any case. |
+| KeepImageMetadata | []string | The image metadata types that image optimization keeps in optimized images: `exif` (camera and capture data), `icc` (color profile) and `xmp` (descriptive and rights data). Metadata that is not listed is removed to save space. An empty list keeps no metadata, even when a parent level keeps some. See [Settings of optional features](#settings-of-optional-features). |
 | LimitAllowedHTTPMethod | []string | Not selected HTTP methods will be blocked. |
 | LimitTLSVersion | []string | Only selected TLS versions will be used. |
 | LogFormat | string | Use a different log format. |
@@ -140,6 +150,22 @@ type Settings struct {
 | WAFLevelsEnable | []string | Level of applied Web Application Firewall rules. |
 | WAFPolicy | string | Default policy for the Web Application Firewall in case of rule error. |
 
+
+## Settings of optional features
+`AuthorizationCaching`, `IgnoreJSessionIDCookie` and `KeepImageMetadata` belong to features that are not enabled on every API installation.
+
+- While a feature is not enabled, the API leaves its settings out of every answer. The fields then stay `nil` (or empty for `KeepImageMetadata`).
+- A request that writes such a setting is refused as a whole with the violation `Unknown attribute` for the setting: the other settings of the same request are not saved either. The update returns it as an `*APIError`.
+- An empty `KeepImageMetadata` list differs from an unset one: it keeps no metadata, even when the domain or a tag keeps some. The typed update leaves an empty list out of the request, so send it with the partial update:
+
+```go
+_, err := api.UpdateSettingsPartialContext(ctx, map[string]any{
+	"keep_image_metadata": []string{},
+}, domainId, "www.example.com")
+if err != nil {
+	log.Fatal(err)
+}
+```
 
 ## Read
 The listing operation returns a settings object for the given domainId and subdomain name.
@@ -187,6 +213,105 @@ if err != nil {
     log.Fatal(err)
 }
 ```
+
+## CSP nonce settings
+
+With `csp_nonce` on, the CDN replaces the PSK (`csp_nonce_psk`) in the `Content-Security-Policy` header and in the response body with a new random nonce on every delivery, so pages with a strict Content Security Policy stay cacheable. The origin sends the PSK instead of a nonce, for example `Content-Security-Policy: script-src 'nonce-!my-placeholder-123!'` and `<script nonce="!my-placeholder-123!">`.
+
+Only text responses whose `Content-Security-Policy` header contains the PSK are changed. Every other response is delivered unchanged, PSK included:
+
+- a response whose `Content-Security-Policy` header does not contain the PSK, even when the body does,
+- a PSK in any other header, such as `Content-Security-Policy-Report-Only`. Such a header is never changed, also in a response whose `Content-Security-Policy` header is changed: with the PSK in both headers, visitors get a new nonce in `Content-Security-Policy` and the PSK unchanged in `Content-Security-Policy-Report-Only`,
+- a response that is not text,
+- a request over plain HTTP: only HTTPS responses are changed.
+
+A PSK that reached a visitor unchanged counts as compromised (see [Sensitivity](#sensitivity)), so the origin should send the PSK only in the `Content-Security-Policy` header and the body of responses that the CDN changes, never in another header. The API accepts both settings only where the CSP nonce feature is enabled. Elsewhere a read leaves them out, so the fields stay `nil`, and a request that writes one of them is refused as a whole with the violation `Unknown attribute`: the other settings of the same request are not saved either.
+
+Both settings inherit independently from the tag and the domain (`ALL-<domainId>.`): a subdomain can switch the replacement on and use the domain's PSK.
+
+### Reading: configured or inherited
+
+`ListSettingsContext` returns the effective values. Where nothing is set on any level, they are the defaults (`false` and an empty PSK), so `false` can be set on this level, inherited or the default. To tell a value configured on this level from an inherited one, use `ListSettingsFullContext`: `domain` holds the values stored on the requested level, `parent` the values it inherits.
+
+```go
+settingsData, err := api.ListSettingsFullContext(ctx, domainId, "www.example.com", nil)
+if err != nil {
+	log.Fatal(err)
+}
+allSettings, ok := settingsData.(*map[string]any)
+if !ok || allSettings == nil {
+	log.Fatalf("unexpected answer %T", settingsData)
+}
+configured, _ := (*allSettings)["domain"].(map[string]any)
+inherited, _ := (*allSettings)["parent"].(map[string]any)
+_, ownSwitch := configured["csp_nonce"]
+_, ownPSK := configured["csp_nonce_psk"]
+```
+
+### Writing
+
+| Value sent | `csp_nonce` | `csp_nonce_psk` |
+| --- | --- | --- |
+| key omitted | unchanged | unchanged |
+| `true` / `false` | on / off on this level | - |
+| a PSK | - | set or rotated on this level |
+| `nil` (partial update only) | back to inherit | back to inherit (see the refusals below) |
+| `""` | refused by the API | back to inherit (see the refusals below) |
+
+Switching off keeps the PSK. Use `UpdateSettingsPartialContext` (or `UpdateTagSettingsPartialContext`): it sends only the keys of the map, so other settings stay as they are, and `nil` sends a subdomain back to inherit.
+
+Do not send a `Settings` value read with `ListSettingsContext` back with the deprecated `UpdateSettingsContext`, not even to change an unrelated setting. Where the feature is enabled, the read always holds both fields with their effective values (or the defaults `false` and `""`), so the update sends them too:
+
+- The inherited PSK is stored on the subdomain itself, so a later rotation on the domain or the tag no longer reaches it.
+- `csp_nonce` is stored on the subdomain itself. If it was `false`, a later switch-on on the domain or a tag no longer reaches the subdomain: the origin then sends the PSK and this subdomain delivers it unchanged.
+- On a subdomain that still sets the nonce through a manual configuration, the API refuses the whole request, because it contains the CSP nonce settings.
+
+```go
+// enable with a PSK
+_, err := api.UpdateSettingsPartialContext(ctx, map[string]any{"csp_nonce": true, "csp_nonce_psk": "!my-placeholder-123!"}, domainId, "www.example.com")
+
+// rotate the PSK only
+_, err = api.UpdateSettingsPartialContext(ctx, map[string]any{"csp_nonce_psk": "!my-placeholder-456!"}, domainId, "www.example.com")
+
+// switch off on this level
+_, err = api.UpdateSettingsPartialContext(ctx, map[string]any{"csp_nonce": false}, domainId, "www.example.com")
+
+// back to inherit
+_, err = api.UpdateSettingsPartialContext(ctx, map[string]any{"csp_nonce": nil, "csp_nonce_psk": nil}, domainId, "www.example.com")
+
+// domain level
+_, err = api.UpdateSettingsPartialContext(ctx, map[string]any{"csp_nonce": true, "csp_nonce_psk": "!my-placeholder-123!"}, domainId, fmt.Sprintf("ALL-%d.", domainId))
+```
+
+### PSK format and validation
+
+A PSK starts and ends with `!` and has 8 to 126 characters of `a-z`, `0-9`, `_`, `,` and `-` in between (`myrasec.CSPNoncePSKPattern`). The whole value has to match: it is neither trimmed nor lowercased. The update functions check a PSK before they send anything and return `myrasec.ErrInvalidCSPNoncePSK` for an invalid one; `nil` and `""` are not checked, because they remove the PSK. A partial update encodes `csp_nonce_psk` once, checks the encoded value and sends exactly those bytes, so pointers, `json.RawMessage` and types with their own `MarshalJSON` or `MarshalText` are judged by what goes over the wire. That has two consequences:
+
+- A value that encodes to a JSON string is checked as that string, so a `[]byte` (sent as base64) or a `time.Time` (sent as a timestamp) gets `myrasec.ErrInvalidCSPNoncePSK`.
+- A value that encodes to `null`, such as a nil pointer, a nil slice or a nil map, sends the level back to inherit.
+
+A value that cannot be encoded or is not sent as a JSON string or `null` is refused with `myrasec.ErrInvalidCSPNoncePSKType`, which names its Go type. The encoder's own error is not passed on, because it can contain the value. `myrasec.ValidateCSPNoncePSK` runs the same check on its own. The error never contains the PSK.
+
+The API also refuses, as an `*myrasec.APIError` with violations:
+
+- switching the replacement on where no PSK applies (`csp_nonce_psk`),
+- removing the PSK of the level itself (`""` or `nil`) while the replacement stays on there and no other level provides a PSK (`csp_nonce_psk`),
+- removing a domain or tag PSK that a subdomain with the replacement on still uses (`csp_nonce_psk`),
+- switching the replacement on for a subdomain that uses Caching 3.x (Brotli), on the subdomain itself or through the domain or a tag (`csp_nonce`),
+- any change of `csp_nonce` or `csp_nonce_psk` for a subdomain that still sets the nonce through a manual configuration (`csp_nonce`),
+- deleting a settings tag that carries CSP nonce settings, or assigning it to or removing it from a subdomain, when a subdomain would then have the replacement on without a PSK or together with Caching 3.x (Brotli). The tag update or delete returns the violation for the tag's assignments.
+
+### Sensitivity
+
+Anyone who knows the PSK can give injected markup a valid nonce. Generate it randomly with at least 32 characters and treat it like a password: never log it or put it in error messages.
+
+The edge configuration may change only while no response carries a PSK, because the edges load a new configuration at different times. A PSK that reached a visitor unchanged counts as compromised and must never be used again. To rotate the PSK:
+
+1. Let every origin server serve its policy without the PSK (header and body), clear the cache and wait until it took effect.
+2. Save the new PSK and wait until the configuration build is done for every affected subdomain and has reached the edges.
+3. Put the new PSK on the origin, header and body in one deploy.
+
+Switch the replacement off only after the origin serves its policy without the PSK and the cache is cleared. Switching it on again keeps the stored PSK: do that only if that PSK was never sent to a visitor unchanged, otherwise save a new PSK first. The settings descriptions in the MYRA API documentation describe the build status checks for step 2.
 
 ## Private key settings
 

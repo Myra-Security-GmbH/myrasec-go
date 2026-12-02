@@ -117,6 +117,10 @@ type UserGroup struct {
 	// Type distinguishes between a regular user group and an agent group.
 	// Allowed values: USER, AGENT. Defaults to USER on creation if omitted.
 	Type string `json:"type,omitempty" jsonschema:"Distinguishes between a regular user group and an agent group. Allowed values: 'USER', 'AGENT'. Defaults to 'USER' on creation."`
+
+	// OrganizationID is the ID of the organization the group belongs to. Read-only, the API
+	// ignores it on writes.
+	OrganizationID int `json:"organizationId,omitempty" jsonschema:"The ID of the organization the group belongs to. Read-only."`
 }
 
 // GroupRole represents the assignment of a user to a group with a specific role.
