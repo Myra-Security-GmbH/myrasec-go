@@ -41,6 +41,7 @@ func initializeMethods() map[string]APIMethod {
 		getMaintenanceTemplateMethods(),
 		getPermissionMethods(),
 		getRedirectMethods(),
+		getReplicationDNSZoneMethods(),
 		getSettingsMethods(),
 		getSslConfigurationMethods(),
 		getSSLMethods(),
