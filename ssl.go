@@ -283,6 +283,9 @@ func (api *API) UpdateSSLCertificate(cert *SSLCertificate, domainId int) (*SSLCe
 // CertToRefresh. To replace a certificate, create its successor with CertToRefresh and do not
 // delete the old certificate first: the API removes it as part of the refresh.
 //
+// Deleting the last certificate of a managed SSL certificate request can delete the request too.
+// Its automatic renewal ends with it.
+//
 // The returned certificate is the answer to the update: the certificate without subdomains, as it
 // was right before the delete. Once the update succeeded, the passed certificate loses its
 // subdomains too and takes the "modified" value the update returned.

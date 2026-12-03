@@ -296,6 +296,8 @@ It is not necessary to delete a certificate. When a certificate has not been ass
 
 The delete releases the IP addresses of the certificate and its ID can no longer be used as `CertToRefresh`. To replace a certificate, create its successor with `CertToRefresh` and do not delete the old certificate first: the API removes it as part of the refresh.
 
+Deleting the last certificate of a managed [SSL certificate request](./ssl_certificate_request.md) can delete the request too. Its automatic renewal ends with it.
+
 The API refuses to delete a certificate that still has subdomains assigned. The function therefore sends two requests: an update that removes all subdomains from the certificate, then the delete.
 
 - The function returns the certificate as the update returned it: without subdomains, as it was right before the delete.
