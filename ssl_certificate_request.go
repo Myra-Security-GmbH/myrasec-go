@@ -20,10 +20,12 @@ const (
 )
 
 // Key algorithms of a managed certificate request.
-// RSA4096 and RSA8192 are accepted by Sectigo and D-Trust only.
+// Which provider accepts which algorithm is decided by the API.
 const (
-	SSLCertificateRequestAlgorithmRSA2048  = "RSA2048"
-	SSLCertificateRequestAlgorithmRSA4096  = "RSA4096"
+	SSLCertificateRequestAlgorithmRSA2048 = "RSA2048"
+	SSLCertificateRequestAlgorithmRSA3072 = "RSA3072"
+	SSLCertificateRequestAlgorithmRSA4096 = "RSA4096"
+	// Deprecated: the API refuses RSA8192 for new requests. The constant stays for requests that already carry the value.
 	SSLCertificateRequestAlgorithmRSA8192  = "RSA8192"
 	SSLCertificateRequestAlgorithmECDSA256 = "ECDSA256"
 	SSLCertificateRequestAlgorithmECDSA384 = "ECDSA384"
@@ -140,10 +142,10 @@ type SSLCertificateRequest struct {
 	Modified *types.DateTime `json:"modified,omitempty" jsonschema:"The last update timestamp (ISO 8601 format). Required for updates and deletes to ensure data consistency (optimistic locking)."`
 
 	// Algorithm is the key algorithm of the requested certificate.
-	// Valid values: 'RSA2048', 'RSA4096', 'RSA8192', 'ECDSA256', 'ECDSA384'. RSA4096 and RSA8192
-	// are accepted by Sectigo and D-Trust only. The algorithm is immutable after creation and
-	// has to be sent unchanged on updates.
-	Algorithm string `json:"algorithm" jsonschema:"The key algorithm of the requested certificate. Valid values: 'RSA2048', 'RSA4096', 'RSA8192', 'ECDSA256', 'ECDSA384'. Immutable after creation; send it unchanged on updates."`
+	// Valid values: 'RSA2048', 'RSA3072', 'RSA4096', 'ECDSA256', 'ECDSA384'. D-Trust does not
+	// accept RSA2048. The algorithm is immutable after creation and has to be sent unchanged on
+	// updates.
+	Algorithm string `json:"algorithm" jsonschema:"The key algorithm of the requested certificate. Valid values: 'RSA2048', 'RSA3072', 'RSA4096', 'ECDSA256', 'ECDSA384'. Immutable after creation; send it unchanged on updates."`
 
 	// Provider is the certificate provider the certificate is requested from.
 	// Valid values: 'LETS_ENCRYPT', 'SECTIGO', 'DTRUST'. Sectigo and D-Trust require
