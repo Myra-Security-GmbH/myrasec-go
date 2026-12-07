@@ -1,6 +1,7 @@
 package myrasec
 
 import (
+	"fmt"
 	"net/http"
 	"time"
 )
@@ -18,28 +19,41 @@ func (c *responseCache) isExpired() bool {
 	return c.Expire < time.Now().Unix()
 }
 
-// inCache reports whether a valid (unexpired, non-empty) response for the passed request
-// is stored in the cache.
-func (api *API) inCache(req *http.Request) bool {
-	return api.fromCache(req) != nil
+// cacheVariant names what a method definition makes of a response: its name and the type
+// it decodes into. The cache stores decoded responses, so two definitions that read the
+// same URL and decode it differently (listTagSettings and listTagSettingsMap) must not get
+// each other's entry.
+func cacheVariant(definition APIMethod) string {
+	return fmt.Sprintf("%s\x00%T", definition.Name, definition.Result)
 }
 
-// fromCache returns the cached response for the passed request, or nil when there is
-// none or the entry expired. An expired entry is removed. Lookup, expiry check and
-// removal happen under one lock so a concurrent flush cannot slip in between.
-func (api *API) fromCache(req *http.Request) any {
+// inCache reports whether a valid (unexpired, non-empty) response of the passed definition
+// for the passed request is stored in the cache.
+func (api *API) inCache(req *http.Request, definition APIMethod) bool {
+	return api.fromCache(req, definition) != nil
+}
+
+// fromCache returns the cached response of the passed definition for the passed request,
+// or nil when there is none or the entry expired. An expired entry is removed. Lookup,
+// expiry check and removal happen under one lock so a concurrent flush cannot slip in
+// between.
+func (api *API) fromCache(req *http.Request, definition APIMethod) any {
 	s := BuildCacheKey(req)
+	variant := cacheVariant(definition)
 
 	api.muCache.Lock()
 	defer api.muCache.Unlock()
 
-	c, ok := api.cache[s]
+	c, ok := api.cache[s][variant]
 	if !ok {
 		return nil
 	}
 
 	if c.isExpired() {
-		delete(api.cache, s)
+		delete(api.cache[s], variant)
+		if len(api.cache[s]) == 0 {
+			delete(api.cache, s)
+		}
 		return nil
 	}
 
@@ -55,16 +69,16 @@ func (api *API) cacheGeneration() uint64 {
 	return api.cacheGen
 }
 
-// cacheResponse stores the response body in the cache
-func (api *API) cacheResponse(req *http.Request, resp any) {
-	api.cacheResponseOfGeneration(req, resp, api.cacheGeneration())
+// cacheResponse stores the response body of the passed definition in the cache
+func (api *API) cacheResponse(req *http.Request, definition APIMethod, resp any) {
+	api.cacheResponseOfGeneration(req, definition, resp, api.cacheGeneration())
 }
 
 // cacheResponseOfGeneration stores the response body in the cache, unless the cache was
 // flushed since the passed generation was read. A caller reads the generation before it
 // sends the request. A response that was requested before a flush can hold the state from
 // before the write that caused the flush, it must not come back into the cache.
-func (api *API) cacheResponseOfGeneration(req *http.Request, resp any, generation uint64) {
+func (api *API) cacheResponseOfGeneration(req *http.Request, definition APIMethod, resp any, generation uint64) {
 	if !api.caching {
 		return
 	}
@@ -77,7 +91,11 @@ func (api *API) cacheResponseOfGeneration(req *http.Request, resp any, generatio
 		return
 	}
 
-	api.cache[s] = &responseCache{
+	if api.cache[s] == nil {
+		api.cache[s] = make(map[string]*responseCache)
+	}
+
+	api.cache[s][cacheVariant(definition)] = &responseCache{
 		Key:     s,
 		Created: time.Now().Unix(),
 		Expire:  time.Now().Add(time.Second * time.Duration(api.cacheTTL)).Unix(),
@@ -90,7 +108,7 @@ func isCachable(req *http.Request) bool {
 	return req.Method == http.MethodGet
 }
 
-// RemoveFromCache removes a single element from the cache
+// RemoveFromCache removes what is cached for a single URL, see BuildCacheKey for the key
 func (api *API) RemoveFromCache(s string) {
 	api.muCache.Lock()
 	delete(api.cache, s)
@@ -101,12 +119,13 @@ func (api *API) RemoveFromCache(s string) {
 // PruneCache removes all entries from the response cache.
 func (api *API) PruneCache() {
 	api.muCache.Lock()
-	api.cache = make(map[string]*responseCache)
+	api.cache = make(map[string]map[string]*responseCache)
 	api.cacheGen++
 	api.muCache.Unlock()
 }
 
-// BuildCacheKey generates a SHA256 hash from the request URL to use as a cache key.
+// BuildCacheKey generates a SHA256 hash from the request URL to use as a cache key. The
+// cache keeps the responses of a URL under this key, one per method definition that read it.
 func BuildCacheKey(req *http.Request) string {
 	return BuildSHA256(req.URL.String())
 }

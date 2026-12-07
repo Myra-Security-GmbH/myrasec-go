@@ -1,6 +1,7 @@
 package myrasec
 
 import (
+	"net/http"
 	"testing"
 )
 
@@ -153,5 +154,56 @@ func TestListTagSettings(t *testing.T) {
 
 	if settings.WAFEnable == nil || *settings.WAFEnable != true {
 		t.Errorf("Expected to get Setting with WAFEnable [%t] but got [%s]", true, boolPtrStr(settings.WAFEnable))
+	}
+}
+
+// ListTagSettings and ListTagSettingsMap read the same URL and decode it differently. With
+// caching enabled each must get its own result in either order and each is cached.
+func TestTagSettingsObjectAndMapShareNoCacheEntry(t *testing.T) {
+	for _, mapFirst := range []bool{true, false} {
+		api, received := cacheTestServerWithHandler(t, func(w http.ResponseWriter, r *http.Request) bool {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"settings":{"access_log":true,"hsts_max_age":300}}`))
+			return true
+		})
+
+		readMap := func() {
+			t.Helper()
+			res, err := api.ListTagSettingsMap(1)
+			if err != nil {
+				t.Fatalf("Expected not to get an error reading the map (map first: %t) but got: %s", mapFirst, err)
+			}
+			answer, ok := res.(*map[string]any)
+			if !ok {
+				t.Fatalf("Expected a *map[string]any but got %T", res)
+			}
+			if _, ok := (*answer)["settings"].(map[string]any); !ok {
+				t.Errorf("Expected the map to hold the settings")
+			}
+		}
+		readObject := func() {
+			t.Helper()
+			settings, err := api.ListTagSettings(1)
+			if err != nil {
+				t.Fatalf("Expected not to get an error reading the object (map first: %t) but got: %s", mapFirst, err)
+			}
+			if settings.AccessLog == nil || !*settings.AccessLog {
+				t.Errorf("Expected the object to hold access_log = true")
+			}
+		}
+
+		for range 2 {
+			if mapFirst {
+				readMap()
+				readObject()
+			} else {
+				readObject()
+				readMap()
+			}
+		}
+
+		if got := received(); len(got) != 2 {
+			t.Errorf("Expected one request per function and the repeats from the cache, got %v", got)
+		}
 	}
 }

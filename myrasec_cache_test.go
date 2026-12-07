@@ -40,13 +40,13 @@ func TestInCache(t *testing.T) {
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://apiv2.myracloud.com/domains", nil)
 
-	if api.inCache(req) {
+	if api.inCache(req, APIMethod{}) {
 		t.Errorf("Expected not to find the passed request in the cache")
 	}
 
-	api.cacheResponse(req, "CONTENT")
+	api.cacheResponse(req, APIMethod{}, "CONTENT")
 
-	if !api.inCache(req) {
+	if !api.inCache(req, APIMethod{}) {
 		t.Errorf("Expected to find the passed request in the cache")
 	}
 
@@ -54,7 +54,7 @@ func TestInCache(t *testing.T) {
 		api.RemoveFromCache(k)
 	}
 
-	if api.inCache(req) {
+	if api.inCache(req, APIMethod{}) {
 		t.Errorf("Expected not to find the passed request in the cache (cleared cache)")
 	}
 }
@@ -64,9 +64,9 @@ func TestFromCache(t *testing.T) {
 	api.EnableCaching()
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://apiv2.myracloud.com/domains", nil)
-	api.cacheResponse(req, "CONTENT")
+	api.cacheResponse(req, APIMethod{}, "CONTENT")
 
-	v := api.fromCache(req)
+	v := api.fromCache(req, APIMethod{})
 	if v != "CONTENT" {
 		t.Errorf("Expected to get [%s] but got [%s]", "CONTENT", v)
 	}
@@ -76,9 +76,9 @@ func TestFromCache(t *testing.T) {
 	}
 
 	api.cacheTTL = -10
-	api.cacheResponse(req, "CONTENT")
+	api.cacheResponse(req, APIMethod{}, "CONTENT")
 
-	v = api.fromCache(req)
+	v = api.fromCache(req, APIMethod{})
 	if v != nil {
 		t.Errorf("Expected not to get a expired cache result")
 	}
@@ -92,17 +92,66 @@ func TestCacheResponse(t *testing.T) {
 	api, _ := New("abc123", "123abc")
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://apiv2.myracloud.com/domains", nil)
-	api.cacheResponse(req, "CONTENT")
+	api.cacheResponse(req, APIMethod{}, "CONTENT")
 
 	if len(api.cache) > 0 {
 		t.Errorf("Expected not to have anything in the cache as caching is not enabled")
 	}
 
 	api.EnableCaching()
-	api.cacheResponse(req, "CONTENT")
+	api.cacheResponse(req, APIMethod{}, "CONTENT")
 
 	if len(api.cache) != 1 {
 		t.Errorf("Expected to have one single element in the cache but got %d", len(api.cache))
+	}
+}
+
+// Two definitions that read one URL keep their own entry, an expired one leaves the other.
+func TestCacheKeepsOneResponsePerDefinition(t *testing.T) {
+	api, _ := New("abc123", "123abc")
+	api.EnableCaching()
+
+	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://apiv2.myracloud.com/tag/1/settings", nil)
+	object := APIMethod{Name: "listTagSettings", Result: Settings{}}
+	asMap := APIMethod{Name: "listTagSettingsMap", Result: map[string]any{}}
+
+	api.cacheResponse(req, object, "OBJECT")
+	if api.inCache(req, asMap) {
+		t.Errorf("Expected the response of one definition not to be served to another one on the same URL")
+	}
+
+	api.cacheResponse(req, asMap, "MAP")
+	if v := api.fromCache(req, object); v != "OBJECT" {
+		t.Errorf("Expected to get [OBJECT] but got [%v]", v)
+	}
+	if v := api.fromCache(req, asMap); v != "MAP" {
+		t.Errorf("Expected to get [MAP] but got [%v]", v)
+	}
+	if len(api.cache) != 1 {
+		t.Errorf("Expected one cache key for the URL but got %d", len(api.cache))
+	}
+
+	api.cache[BuildCacheKey(req)][cacheVariant(object)].Expire = time.Now().Unix() - 1
+	if api.inCache(req, object) {
+		t.Errorf("Expected the expired entry not to be served")
+	}
+	if v := api.fromCache(req, asMap); v != "MAP" {
+		t.Errorf("Expected the entry of the other definition to stay, got [%v]", v)
+	}
+
+	api.RemoveFromCache(BuildCacheKey(req))
+	if api.inCache(req, asMap) || len(api.cache) != 0 {
+		t.Errorf("Expected RemoveFromCache to remove everything cached for the URL")
+	}
+}
+
+// Definitions without a name are told apart by the type they decode into.
+func TestCacheVariant(t *testing.T) {
+	if cacheVariant(APIMethod{Result: Settings{}}) == cacheVariant(APIMethod{Result: map[string]any{}}) {
+		t.Errorf("Expected definitions with different result types to differ")
+	}
+	if cacheVariant(APIMethod{Name: "a", Result: Settings{}}) == cacheVariant(APIMethod{Name: "b", Result: Settings{}}) {
+		t.Errorf("Expected definitions with different names to differ")
 	}
 }
 
@@ -135,7 +184,7 @@ func TestRemoveFromCache(t *testing.T) {
 	api.EnableCaching()
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://apiv2.myracloud.com/domains", nil)
-	api.cacheResponse(req, "CONTENT")
+	api.cacheResponse(req, APIMethod{}, "CONTENT")
 
 	if len(api.cache) != 1 {
 		t.Errorf("Expected to have a single element in the cache")
@@ -155,7 +204,7 @@ func TestPruneCache(t *testing.T) {
 	api.EnableCaching()
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://apiv2.myracloud.com/domains", nil)
-	api.cacheResponse(req, "CONTENT")
+	api.cacheResponse(req, APIMethod{}, "CONTENT")
 
 	if len(api.cache) != 1 {
 		t.Errorf("Expected to have a single element in the cache")
