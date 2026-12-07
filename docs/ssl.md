@@ -163,7 +163,7 @@ type SSLCertificateValidationFinding struct {
 | `Severity` | string | `block` makes the upload invalid, `warn` leaves it valid (constants `SSLCertificateFindingBlock` and `SSLCertificateFindingWarn`). Read the severity from this field, not from the code. |
 | `PropertyPath` | string | The request field the finding belongs to: `cert`, `key`, `password`, `intermediates[n].cert`, `intermediates` for the chain as a whole or `id` for the stored certificate. |
 | `Parameters` | SSLCertificateValidationParameters | The values the text of the finding is built from, for example `subject`, `date`, `days`, `count` or `index`. Nil when the finding has none. |
-| `Message` | string | The text of the finding. The SDK does not ask for a language, the API chooses it. The API returns the texts in separate lists, the SDK copies the matching one here. Empty when the answer carried no text for the finding. Use `Code` to tell findings apart, the texts can change. |
+| `Message` | string | The text of the finding. The API chooses the language: English unless `SetLanguage` set another one. The API returns the texts in separate lists, the SDK copies the matching one here. Empty when the answer carried no text for the finding. Use `Code` to tell findings apart, the texts can change. |
 
 ```go
 type SSLCertificateValidationPendingCheck struct {

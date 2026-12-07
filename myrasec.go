@@ -269,7 +269,10 @@ func (api *API) SetUserAgent(userAgent string) {
 	api.UserAgent = userAgent
 }
 
-// SetLanguage changes the API language.
+// SetLanguage changes the language the API answers in: the messages of violations and
+// warnings and the translated fields of some objects. The client sends it with every
+// request as the query parameter "language". The default language is not sent, the API
+// answers in it by itself. A parameter "language" passed to a single call wins over it.
 func (api *API) SetLanguage(language string) error {
 	if _, ok := APILanguages[language]; !ok {
 		return fmt.Errorf("passed language [\"%s\"] is not supported", language)
@@ -278,6 +281,24 @@ func (api *API) SetLanguage(language string) error {
 	api.Language = language
 
 	return nil
+}
+
+// addLanguage adds the language of the client to the query of the passed URL. It leaves the
+// URL alone for the default language, for a language APILanguages does not list (the
+// Language field can be set without SetLanguage) and when the caller passed the parameter.
+// The parameter is appended to the raw query, the rest of the query stays as it was built.
+func (api *API) addLanguage(u *url.URL) {
+	if api.Language == DefaultAPILanguage || !APILanguages[api.Language] || u.Query().Has("language") {
+		return
+	}
+
+	param := "language=" + url.QueryEscape(api.Language)
+	if u.RawQuery == "" {
+		u.RawQuery = param
+		return
+	}
+
+	u.RawQuery += "&" + param
 }
 
 // SetMaxRetries sets the number of attempts (in total) for a request whose response carries one
@@ -640,6 +661,8 @@ func (api *API) prepareRequest(ctx context.Context, definition APIMethod, payloa
 	if err := api.checkScheme(req.URL); err != nil {
 		return nil, err
 	}
+
+	api.addLanguage(req.URL)
 
 	req.Header.Set("Content-Type", "application/json")
 
