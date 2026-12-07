@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -147,9 +148,7 @@ func crudHolds(sent, want any) bool {
 // own request.
 func (c crudCase) routes(answer testResponse) map[string]testResponse {
 	routes := map[string]testResponse{c.route: answer}
-	for route, response := range c.lookups {
-		routes[route] = response
-	}
+	maps.Copy(routes, c.lookups)
 
 	return routes
 }
