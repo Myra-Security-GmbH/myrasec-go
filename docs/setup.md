@@ -102,6 +102,17 @@ A successful status with an error envelope (`error: true`, used by some endpoint
 
 `ValidateSSLCertificateContext` is the exception. The API answers an upload it would refuse with a successful status, `error: true` and the validation result. The function then returns that result with `Valid` false and a nil error, not an `*APIError`. A nil error does not mean the upload is fine there: check `Valid` and `Findings` of the result, see [Validate](./ssl.md#validate). Of the answers with a successful status, only an error envelope without a result is returned as `*APIError`.
 
+## Language
+The API answers in English. `SetLanguage("de")` makes the client ask for German: it adds the query parameter `language` to every request. This changes the messages of violations and warnings and the translated fields of some objects, not the data itself. The supported languages are listed in `APILanguages`. The environment variable `MYRASEC_GO_LANGUAGE` sets the language of a new client.
+
+```go
+if err := api.SetLanguage("de"); err != nil {
+    log.Fatal(err)
+}
+```
+
+A parameter `language` passed to a single call wins over the language of the client. With caching enabled the responses of each language are cached on their own. Compare `Code` of a violation when it is set, not the text.
+
 ## Retries
 The client retries a request when `SetMaxRetries` is set to a value above 1 (the default is 1, a single attempt) and the API answers with one of these statuses:
 
