@@ -58,7 +58,7 @@ func preCacheRequest(url string, body string, name string) func(api *API) error 
 			return err
 		}
 
-		api.cacheResponse(req, res)
+		api.cacheResponse(req, definition, res)
 
 		return nil
 	}

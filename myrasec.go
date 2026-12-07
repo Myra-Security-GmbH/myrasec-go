@@ -54,7 +54,7 @@ type API struct {
 	secret string
 	token  string
 
-	cache    map[string]*responseCache
+	cache    map[string]map[string]*responseCache
 	cacheGen uint64
 	muCache  *sync.Mutex
 	caching  bool
@@ -221,7 +221,7 @@ func buildApi(key, secret, token string) *API {
 		key:        key,
 		secret:     secret,
 		token:      token,
-		cache:      make(map[string]*responseCache),
+		cache:      make(map[string]map[string]*responseCache),
 		muCache:    &sync.Mutex{},
 		caching:    false,
 		cacheTTL:   0,
@@ -236,9 +236,9 @@ func buildApi(key, secret, token string) *API {
 
 // EnableCaching enables the response cache with a TTL of DefaultCachingTTL seconds.
 //
-// Only the decoded responses of GET requests are cached, keyed by the request URL. A
-// cached response is served for a GET of the same URL until its TTL expires; no other
-// request is ever answered from the cache. Every request other than GET flushes the
+// Only the decoded responses of GET requests are cached, keyed by the request URL and the
+// method that decoded them. A cached response is served for a GET of the same method and
+// URL until its TTL expires; no other request is ever answered from the cache. Every request other than GET flushes the
 // whole cache once it was sent, whatever its outcome, so a read that follows a write of
 // this client is not answered with a response from before that write.
 //
@@ -390,14 +390,15 @@ func (api *API) call(ctx context.Context, definition APIMethod, payload ...any) 
 	}
 
 	// Only GET responses are cached, and only a GET may be served from the cache. The cache
-	// key is the URL alone, so without this check a PUT or DELETE on a URL that was read
-	// shortly before would be answered from the cache and never reach the API. A method
-	// with NoCache set is left out: it is not looked up below and its response is not stored.
+	// key does not hold the HTTP method, so without this check a PUT or DELETE on a URL
+	// that was read shortly before would be answered from the cache and never reach the
+	// API. A method with NoCache set is left out: it is not looked up below and its
+	// response is not stored.
 	cachable := api.caching && isCachable(req) && !definition.NoCache
 
 	var generation uint64
 	if cachable {
-		if res := api.fromCache(req); res != nil {
+		if res := api.fromCache(req, definition); res != nil {
 			return res, nil
 		}
 
@@ -434,7 +435,7 @@ func (api *API) call(ctx context.Context, definition APIMethod, payload ...any) 
 	if definition.ResponseDecodeFunc != nil {
 		res, err := definition.ResponseDecodeFunc(resp, definition)
 		if err == nil && cachable {
-			api.cacheResponseOfGeneration(req, res, generation)
+			api.cacheResponseOfGeneration(req, definition, res, generation)
 		}
 
 		return res, err
@@ -442,7 +443,7 @@ func (api *API) call(ctx context.Context, definition APIMethod, payload ...any) 
 
 	res, err := decodeDefaultResponse(resp, definition)
 	if err == nil && cachable {
-		api.cacheResponseOfGeneration(req, res, generation)
+		api.cacheResponseOfGeneration(req, definition, res, generation)
 	}
 
 	return res, err
