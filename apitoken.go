@@ -112,7 +112,8 @@ func (api *API) ListApiTokensContext(ctx context.Context, params map[string]stri
 // CreateApiTokenContext creates a new API token for the authenticated user
 // using the MYRA API. Name is required and Enabled must be true for a token
 // that can be used. The returned token carries the Token attribute, the
-// only time the API reveals it; store it right away.
+// only time the API reveals it; store it right away. The read-only
+// LastUsedDate is stripped from the request body.
 func (api *API) CreateApiTokenContext(ctx context.Context, token *APIToken) (*APIToken, error) {
 	if _, ok := api.methods["createApiToken"]; !ok {
 		return nil, fmt.Errorf("passed action [%s] is not supported", "createApiToken")
@@ -120,7 +121,11 @@ func (api *API) CreateApiTokenContext(ctx context.Context, token *APIToken) (*AP
 
 	definition := api.methods["createApiToken"]
 
-	result, err := api.call(ctx, definition, token)
+	// The API refuses a lastUsedDate in the body, it is response only.
+	payload := *token
+	payload.LastUsedDate = nil
+
+	result, err := api.call(ctx, definition, &payload)
 	if err != nil {
 		return nil, err
 	}
@@ -139,8 +144,9 @@ func (api *API) CreateApiTokenContext(ctx context.Context, token *APIToken) (*AP
 // the token. Updating a token of another user is rejected with 403 Forbidden.
 // A token carrying the name the API reserves for internal use cannot be
 // updated at all, neither renamed nor disabled, the API answers 400 Bad
-// Request; delete it instead. The Token attribute is stripped from the
-// request body.
+// Request; delete it instead. The Token attribute and the read-only
+// LastUsedDate are stripped from the request body, so a token read from the
+// list can be passed as it is.
 func (api *API) UpdateApiTokenContext(ctx context.Context, token *APIToken) (*APIToken, error) {
 	if _, ok := api.methods["updateApiToken"]; !ok {
 		return nil, fmt.Errorf("passed action [%s] is not supported", "updateApiToken")
@@ -150,8 +156,11 @@ func (api *API) UpdateApiTokenContext(ctx context.Context, token *APIToken) (*AP
 	definition.Action = fmt.Sprintf(definition.Action, token.ID)
 
 	// The API never reads the token string, keep the credential out of the request.
+	// It refuses a lastUsedDate with 400 Bad Request, which a token read from the
+	// list carries once it was used.
 	payload := *token
 	payload.Token = ""
+	payload.LastUsedDate = nil
 
 	result, err := api.call(ctx, definition, &payload)
 	if err != nil {
