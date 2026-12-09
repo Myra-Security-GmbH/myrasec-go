@@ -250,14 +250,17 @@ func TestUpdateApiToken(t *testing.T) {
 		]}`},
 	})
 
-	// A caller may reuse the object CreateApiTokenContext returned, which carries the token string.
+	// A caller may reuse the object CreateApiTokenContext returned (it carries the token
+	// string) or one read from the list (it carries the date of its last use).
 	modified := time.Date(2026, 8, 15, 16, 45, 0, 0, time.FixedZone("CEST", 2*60*60))
+	lastUsed := &types.DateTime{Time: time.Date(2026, 9, 8, 11, 30, 0, 0, time.FixedZone("CEST", 2*60*60))}
 	existing := &APIToken{
-		ID:       7,
-		Modified: &types.DateTime{Time: modified},
-		Name:     "CI deploy (paused)",
-		Enabled:  false,
-		Token:    "string-from-the-create-response",
+		ID:           7,
+		Modified:     &types.DateTime{Time: modified},
+		Name:         "CI deploy (paused)",
+		Enabled:      false,
+		Token:        "string-from-the-create-response",
+		LastUsedDate: lastUsed,
 	}
 
 	updated, err := api.UpdateApiTokenContext(context.Background(), existing)
@@ -265,7 +268,7 @@ func TestUpdateApiToken(t *testing.T) {
 		t.Fatalf("Expected not to get an error but got [%s]", err.Error())
 	}
 
-	if existing.Token == "" {
+	if existing.Token == "" || existing.LastUsedDate != lastUsed {
 		t.Error("Expected the passed token not to be modified")
 	}
 
@@ -307,6 +310,36 @@ func TestUpdateApiToken(t *testing.T) {
 
 	if _, present := payload["token"]; present {
 		t.Error("Expected the token string to be stripped from the update payload")
+	}
+
+	// The API answers a sent lastUsedDate with 400 Bad Request.
+	if _, present := payload["lastUsedDate"]; present {
+		t.Errorf("Expected the read-only lastUsedDate to be stripped from the update payload, got %v", payload["lastUsedDate"])
+	}
+}
+
+// The read-only lastUsedDate must not reach the API on create either, the API refuses it.
+func TestCreateApiTokenStripsLastUsedDate(t *testing.T) {
+	api, requests := newTestAPI(t, map[string]testResponse{
+		"POST /user/tokens": {Status: http.StatusCreated, Body: `{"error": false, "data": [{"objectType": "TokenVO", "id": 9, "name": "copy", "enabled": true, "token": "x"}]}`},
+	})
+
+	lastUsed := &types.DateTime{Time: time.Date(2026, 9, 8, 11, 30, 0, 0, time.UTC)}
+	template := &APIToken{Name: "copy", Enabled: true, LastUsedDate: lastUsed}
+	if _, err := api.CreateApiTokenContext(context.Background(), template); err != nil {
+		t.Fatalf("Expected not to get an error but got [%s]", err.Error())
+	}
+
+	if template.LastUsedDate != lastUsed {
+		t.Error("Expected the passed token not to be modified")
+	}
+
+	var payload map[string]any
+	if err := json.Unmarshal(requests.last(t).Body, &payload); err != nil {
+		t.Fatal("Expected a JSON payload")
+	}
+	if _, present := payload["lastUsedDate"]; present {
+		t.Errorf("Expected the read-only lastUsedDate to be stripped from the create payload, got %v", payload["lastUsedDate"])
 	}
 }
 
