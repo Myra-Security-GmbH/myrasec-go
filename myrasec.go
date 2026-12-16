@@ -34,6 +34,9 @@ const (
 	// DefaultRetrySleep is the default base in seconds of the wait between the attempts of a
 	// retried request, see SetRetrySleep and the Retries section in docs/setup.md.
 	DefaultRetrySleep = 0
+	// DefaultRateLimit is the default number of requests per second a client sends at most,
+	// see SetRateLimit.
+	DefaultRateLimit = 5
 	// ErrorMsgRateLimitReached is the error message returned when the rate limiter blocks a request.
 	ErrorMsgRateLimitReached = "rate limit reached - too many requests"
 )
@@ -229,7 +232,7 @@ func buildApi(key, secret, token string) *API {
 		cacheTTL:   0,
 		headers:    make(http.Header),
 		client:     &http.Client{Timeout: 30 * time.Second, CheckRedirect: checkRedirect},
-		limiter:    rate.NewLimiter(rate.Limit(5), 1), // 5rps = 300req/min
+		limiter:    newLimiter(DefaultRateLimit),
 		maxRetries: DefaultRetryCount,
 		retrySleep: DefaultRetrySleep,
 		methods:    initializeMethods(),
@@ -320,6 +323,28 @@ func (api *API) SetMaxRetries(n int) {
 // wait doubles with every further attempt, see docs/setup.md for the statuses that are retried.
 func (api *API) SetRetrySleep(n int) {
 	api.retrySleep = n
+}
+
+// SetRateLimit sets how many requests per second the client sends at most, the default is
+// DefaultRateLimit. A request above the limit is not refused, it waits for its turn. A value
+// of 0 or less removes the limit, the client then sends every request at once.
+//
+// The limit paces all requests of this client, the attempts of a retried request included.
+// Set it before the client sends requests, like the other settings of the client.
+func (api *API) SetRateLimit(requestsPerSecond float64) {
+	api.limiter = newLimiter(requestsPerSecond)
+}
+
+// newLimiter returns a limiter that lets the passed number of requests per second through,
+// one at a time. Anything that is not above 0 means no limit, and so does a value that
+// reaches rate.Inf, which is the largest float64 and not infinity.
+func newLimiter(requestsPerSecond float64) *rate.Limiter {
+	limit := rate.Inf
+	if requestsPerSecond > 0 && requestsPerSecond < float64(rate.Inf) {
+		limit = rate.Limit(requestsPerSecond)
+	}
+
+	return rate.NewLimiter(limit, 1)
 }
 
 // SetProxy allows to set a custom proxyURL for the api client.
