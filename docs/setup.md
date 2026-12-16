@@ -113,6 +113,22 @@ if err := api.SetLanguage("de"); err != nil {
 
 A parameter `language` passed to a single call wins over the language of the client. With caching enabled the responses of each language are cached on their own. Compare `Code` of a violation when it is set, not the text.
 
+## Caching
+The client can cache the responses of its read requests. The cache is off by default. `EnableCaching` turns it on with a lifetime of 10 seconds per response (`DefaultCachingTTL`) and `SetCachingTTL` changes the lifetime:
+
+```go
+api.EnableCaching()
+api.SetCachingTTL(30) // seconds, call it after EnableCaching
+```
+
+- Only GET requests are cached, by their URL (the query included) and the function that read it. The export of the audit log is never cached.
+- Every request other than GET flushes the whole cache of the client once it was sent, whatever its outcome. A read after a write of the same client is never answered with a response from before that write.
+- A change made elsewhere (by another client or in the web interface) shows up once the cached response has expired.
+- Callers that ask for the same URL side by side share one request: the first one sends it and the others wait for its response. An error is never shared: after a failed request every caller that waited sends its own.
+- A cached response is handed out as it is, without a copy. Callers that get the same response share one value: copy a result before you change it.
+
+`PruneCache` empties the cache and `DisableCaching` turns it off.
+
 ## Rate limit
 The client sends at most 5 requests per second (`DefaultRateLimit`), one at a time. A request above the limit is not refused: it waits for its turn (within the deadline of its context, see [Cancellation and timeouts](#cancellation-and-timeouts)), so calls that run side by side take at least 200 ms per request. `SetRateLimit` changes the limit:
 
