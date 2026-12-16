@@ -2,12 +2,16 @@ package myrasec
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"golang.org/x/time/rate"
 )
 
 func TestIsExpired(t *testing.T) {
@@ -536,5 +540,329 @@ func TestReadInFlightDuringWriteIsNotCached(t *testing.T) {
 	want := []string{"GET /domain/1/dns-records/5", "PUT /domain/1/dns-records/5", "GET /domain/1/dns-records/5"}
 	if got := received(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Expected the server to receive %v but got %v", want, got)
+	}
+}
+
+// sharedReadServer is cacheTestServerWithHandler for the tests of the shared reads. The
+// server holds the first GET until release is called and answers it with the result of
+// first when that is set. sent is closed when that GET arrived. The client waits for no
+// rate limit, so the callers that send their own request do not line up.
+func sharedReadServer(t *testing.T, first func(w http.ResponseWriter) bool) (api *API, received func() []string, sent chan struct{}, release func()) {
+	t.Helper()
+
+	sent = make(chan struct{})
+	held := make(chan struct{})
+	var released sync.Once
+	release = func() { released.Do(func() { close(held) }) }
+
+	// The later requests must not wait for the first one, so no sync.Once around the wait.
+	var later atomic.Bool
+	api, received = cacheTestServerWithHandler(t, func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method != http.MethodGet || later.Swap(true) {
+			return false
+		}
+
+		close(sent)
+		<-held
+
+		return first != nil && first(w)
+	})
+	api.limiter = rate.NewLimiter(rate.Inf, 1)
+	// A test that fails early must not leave the server waiting for its handler. Registered
+	// after the server, so it runs before the server is closed.
+	t.Cleanup(release)
+
+	return api, received, sent, release
+}
+
+// sharedReadSettle gives the callers that were started time to reach the read that is on
+// its way. A caller that is late is served by the cache or sends its own request, so the
+// tests hold either way. The wait makes them cover the callers that wait.
+const sharedReadSettle = 50 * time.Millisecond
+
+// TestConcurrentReadsShareOneRequest covers callers that ask for the same URL side by side:
+// all of them miss the cache, one sends the request and the others get its response.
+func TestConcurrentReadsShareOneRequest(t *testing.T) {
+	const callers = 8
+
+	api, received, sent, release := sharedReadServer(t, nil)
+	ctx := context.Background()
+
+	records := make([]*DNSRecord, callers)
+	errs := make([]error, callers)
+	var wg sync.WaitGroup
+	for i := range callers {
+		wg.Go(func() {
+			records[i], errs[i] = api.GetDNSRecordContext(ctx, 1, 5)
+		})
+	}
+
+	<-sent
+	time.Sleep(sharedReadSettle)
+	release()
+	wg.Wait()
+
+	for i := range callers {
+		if errs[i] != nil || records[i] == nil || records[i].ID != 5 {
+			t.Errorf("Caller %d got record %v and error %v, expected the record 5", i, records[i], errs[i])
+		}
+	}
+	if got := received(); len(got) != 1 {
+		t.Errorf("Expected the server to receive one GET but got %v", got)
+	}
+}
+
+// TestReadsOfOtherURLsAreNotShared covers that only the callers of the same URL share a
+// request.
+func TestReadsOfOtherURLsAreNotShared(t *testing.T) {
+	api, received, sent, release := sharedReadServer(t, nil)
+	ctx := context.Background()
+
+	held := make(chan error, 1)
+	go func() {
+		_, err := api.GetDNSRecordContext(ctx, 1, 5)
+		held <- err
+	}()
+	<-sent
+
+	// The read of another record is answered while the first one is still held.
+	if _, err := api.GetDNSRecordContext(ctx, 1, 6); err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+
+	release()
+	if err := <-held; err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+
+	want := []string{"GET /domain/1/dns-records/5", "GET /domain/1/dns-records/6"}
+	if got := received(); !reflect.DeepEqual(got, want) {
+		t.Errorf("Expected the server to receive %v but got %v", want, got)
+	}
+}
+
+// TestReadAfterWriteDoesNotShareEarlierRead covers a GET that arrives after a write while a
+// GET of the same URL from before the write is still on its way. The earlier response can
+// hold the state from before the write, so the later caller must send its own request.
+func TestReadAfterWriteDoesNotShareEarlierRead(t *testing.T) {
+	const before, after = "1.1.1.1", "2.2.2.2"
+	record := func(value string) string {
+		return fmt.Sprintf(`{"error":false,"data":[{"id":5,"name":"www.example.com.","value":%q,"recordType":"A","ttl":300}]}`, value)
+	}
+
+	sent := make(chan struct{})
+	held := make(chan struct{})
+	var released sync.Once
+	release := func() { released.Do(func() { close(held) }) }
+
+	var later atomic.Bool
+	api, received := cacheTestServerWithHandler(t, func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method != http.MethodGet {
+			return false
+		}
+
+		// The first GET reads the record before the write and is answered after it.
+		value := after
+		if !later.Swap(true) {
+			value = before
+			close(sent)
+			<-held
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(record(value)))
+
+		return true
+	})
+	api.limiter = rate.NewLimiter(rate.Inf, 1)
+	t.Cleanup(release)
+	ctx := context.Background()
+
+	early := make(chan *DNSRecord, 1)
+	go func() {
+		got, _ := api.GetDNSRecordContext(ctx, 1, 5)
+		early <- got
+	}()
+	<-sent
+
+	if _, err := api.UpdateDNSRecordContext(ctx, &DNSRecord{ID: 5, Name: "www.example.com.", Value: after, RecordType: "A", TTL: 300}, 1); err != nil {
+		t.Fatalf("Unexpected error updating: %v", err)
+	}
+
+	late := make(chan *DNSRecord, 1)
+	go func() {
+		got, _ := api.GetDNSRecordContext(ctx, 1, 5)
+		late <- got
+	}()
+
+	select {
+	case got := <-late:
+		if got == nil || got.Value != after {
+			t.Errorf("Expected the read after the write to return the value %s but got %v", after, got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("The read after the write waited for the read from before it")
+	}
+
+	release()
+	if got := <-early; got == nil || got.Value != before {
+		t.Errorf("Expected the read from before the write to return the value %s but got %v", before, got)
+	}
+
+	// The cache holds the response of the read after the write, not the earlier one that
+	// arrived later.
+	got, err := api.GetDNSRecordContext(ctx, 1, 5)
+	if err != nil || got.Value != after {
+		t.Errorf("Expected the cache to hold the value %s but got %v and error %v", after, got, err)
+	}
+
+	want := []string{"GET /domain/1/dns-records/5", "PUT /domain/1/dns-records/5", "GET /domain/1/dns-records/5"}
+	if got := received(); !reflect.DeepEqual(got, want) {
+		t.Errorf("Expected the server to receive %v but got %v", want, got)
+	}
+}
+
+// TestFailedReadIsNotShared covers a read that ends with an error while others wait for it.
+// The error is not passed on: every caller that waited sends its own request.
+func TestFailedReadIsNotShared(t *testing.T) {
+	const waiting = 3
+
+	api, received, sent, release := sharedReadServer(t, func(w http.ResponseWriter) bool {
+		w.WriteHeader(http.StatusInternalServerError)
+		return true
+	})
+	ctx := context.Background()
+
+	failed := make(chan error, 1)
+	go func() {
+		_, err := api.GetDNSRecordContext(ctx, 1, 5)
+		failed <- err
+	}()
+	<-sent
+
+	errs := make([]error, waiting)
+	var wg sync.WaitGroup
+	for i := range waiting {
+		wg.Go(func() {
+			_, errs[i] = api.GetDNSRecordContext(ctx, 1, 5)
+		})
+	}
+
+	time.Sleep(sharedReadSettle)
+	release()
+	wg.Wait()
+
+	var apiErr *APIError
+	if err := <-failed; !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusInternalServerError {
+		t.Errorf("Expected the held read to fail with the status 500 but got %v", err)
+	}
+	for i, err := range errs {
+		if err != nil {
+			t.Errorf("Caller %d got the error %v, expected it to succeed with its own request", i, err)
+		}
+	}
+	if got := received(); len(got) != 1+waiting {
+		t.Errorf("Expected the server to receive %d GET but got %v", 1+waiting, got)
+	}
+}
+
+// TestCancelledReadIsNotShared covers the caller that sends the request and gives up: the
+// callers that wait for it have their own context and must not fail with its error.
+func TestCancelledReadIsNotShared(t *testing.T) {
+	api, received, sent, release := sharedReadServer(t, nil)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cancelled := make(chan error, 1)
+	go func() {
+		_, err := api.GetDNSRecordContext(ctx, 1, 5)
+		cancelled <- err
+	}()
+	<-sent
+
+	waited := make(chan error, 1)
+	go func() {
+		_, err := api.GetDNSRecordContext(context.Background(), 1, 5)
+		waited <- err
+	}()
+
+	time.Sleep(sharedReadSettle)
+	cancel()
+
+	if err := <-cancelled; !errors.Is(err, context.Canceled) {
+		t.Errorf("Expected the cancelled read to fail with context.Canceled but got %v", err)
+	}
+	if err := <-waited; err != nil {
+		t.Errorf("Expected the caller that waited to succeed with its own request but got %v", err)
+	}
+	release()
+
+	if got := received(); len(got) != 2 {
+		t.Errorf("Expected the server to receive two GET but got %v", got)
+	}
+}
+
+// TestWaitForSharedReadEndsWithContext covers a caller whose context ends while it waits
+// for the read of another caller.
+func TestWaitForSharedReadEndsWithContext(t *testing.T) {
+	api, received, sent, release := sharedReadServer(t, nil)
+
+	held := make(chan error, 1)
+	go func() {
+		_, err := api.GetDNSRecordContext(context.Background(), 1, 5)
+		held <- err
+	}()
+	<-sent
+
+	ctx, cancel := context.WithTimeout(context.Background(), sharedReadSettle)
+	defer cancel()
+	if _, err := api.GetDNSRecordContext(ctx, 1, 5); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Expected context.DeadlineExceeded but got %v", err)
+	}
+
+	release()
+	if err := <-held; err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+	if got := received(); len(got) != 1 {
+		t.Errorf("Expected the server to receive one GET but got %v", got)
+	}
+}
+
+// TestReadsAreNotSharedWithoutCaching covers that a client without caching sends every
+// request: its callers did not ask for a response another caller gets as well.
+func TestReadsAreNotSharedWithoutCaching(t *testing.T) {
+	const callers = 3
+
+	var arrived sync.WaitGroup
+	arrived.Add(callers)
+	all := make(chan struct{})
+	go func() {
+		arrived.Wait()
+		close(all)
+	}()
+
+	api, received := cacheTestServerWithHandler(t, func(http.ResponseWriter, *http.Request) bool {
+		arrived.Done()
+		// Every request is held until all of them arrived. With a shared read only one would.
+		select {
+		case <-all:
+		case <-time.After(5 * time.Second):
+		}
+
+		return false
+	})
+	api.DisableCaching()
+	api.limiter = rate.NewLimiter(rate.Inf, 1)
+
+	var wg sync.WaitGroup
+	for range callers {
+		wg.Go(func() {
+			_, _ = api.GetDNSRecordContext(context.Background(), 1, 5)
+		})
+	}
+	wg.Wait()
+
+	if got := received(); len(got) != callers {
+		t.Errorf("Expected the server to receive %d GET but got %v", callers, got)
 	}
 }
