@@ -56,6 +56,8 @@ type API struct {
 
 	cache    map[string]map[string]*responseCache
 	cacheGen uint64
+	// reads are the cachable GET requests that are on their way, see startRead
+	reads    map[string]*sharedRead
 	muCache  *sync.Mutex
 	caching  bool
 	cacheTTL int
@@ -242,8 +244,14 @@ func buildApi(key, secret, token string) *API {
 // whole cache once it was sent, whatever its outcome, so a read that follows a write of
 // this client is not answered with a response from before that write.
 //
+// Callers that ask for the same URL with the same method side by side share one request:
+// the first one sends it and the others wait for its response instead of sending the
+// request again. A caller that arrives after a write of this client does not wait for a
+// request from before that write, and an error is never shared: after a failed request
+// every caller that waited sends its own.
+//
 // A GET of a method with NoCache set, like the export of the audit log, is neither cached
-// nor answered from the cache.
+// nor answered from the cache, and its callers share no request.
 func (api *API) EnableCaching() {
 	api.caching = true
 	api.cacheTTL = DefaultCachingTTL
@@ -394,19 +402,38 @@ func (api *API) call(ctx context.Context, definition APIMethod, payload ...any) 
 	// that was read shortly before would be answered from the cache and never reach the
 	// API. A method with NoCache set is left out: it is not looked up below and its
 	// response is not stored.
-	cachable := api.caching && isCachable(req) && !definition.NoCache
-
-	var generation uint64
-	if cachable {
-		if res := api.fromCache(req, definition); res != nil {
-			return res, nil
-		}
-
-		// Read before the request is sent: a flush in the meantime means the response may
-		// hold state from before a write and is not cached, see cacheResponseOfGeneration.
-		generation = api.cacheGeneration()
+	if !api.caching || !isCachable(req) || definition.NoCache {
+		return api.perform(ctx, req, definition, false, 0, payload...)
 	}
 
+	res, read, generation, err := api.startRead(ctx, req, definition)
+	if read == nil {
+		if res != nil || err != nil {
+			return res, err
+		}
+
+		// The read this caller waited for brought no response to share.
+		return api.perform(ctx, req, definition, true, generation, payload...)
+	}
+
+	// Only the response of a read that succeeded is passed on. After an error, and after a
+	// panic on the way, the callers that wait send their own request.
+	var shared any
+	defer func() { api.endRead(req, definition, read, shared) }()
+
+	res, err = api.perform(ctx, req, definition, true, generation, payload...)
+	if err == nil {
+		shared = res
+	}
+
+	return res, err
+}
+
+// perform sends the request and decodes the response. A response to a cachable request is
+// stored in the cache unless the cache was flushed since the passed generation was read: a
+// flush in the meantime means the response may hold state from before a write, see
+// cacheResponseOfGeneration. The caller reads the generation before the request is sent.
+func (api *API) perform(ctx context.Context, req *http.Request, definition APIMethod, cachable bool, generation uint64, payload ...any) (any, error) {
 	// Every request other than GET may change state the cache still holds, including
 	// state of other resources (a DNS record creates a subdomain, a domain owns everything
 	// below it). The cache is flushed once the request was sent, whatever came back: the

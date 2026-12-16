@@ -1,6 +1,7 @@
 package myrasec
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"time"
@@ -58,6 +59,95 @@ func (api *API) fromCache(req *http.Request, definition APIMethod) any {
 	}
 
 	return c.Body
+}
+
+// sharedRead is a cachable GET that is on its way. Callers of the same request that arrive
+// in the meantime wait for it instead of sending the request again, see startRead.
+type sharedRead struct {
+	// done is closed when the read ended. res is set before that.
+	done chan struct{}
+	// generation is the generation of the cache the read started in
+	generation uint64
+	// res is the response of the read, nil when it brought none
+	res any
+}
+
+// sharedReadKey names the reads that can share a response: the same URL, decoded by the
+// same method definition, like the entries of the cache.
+func sharedReadKey(req *http.Request, definition APIMethod) string {
+	return BuildCacheKey(req) + "\x00" + cacheVariant(definition)
+}
+
+// startRead decides how a cachable GET gets its response. A response the cache holds is
+// returned at once. Otherwise the caller either waits for a read of the same request that
+// is on its way or becomes the one that sends it.
+//
+// Callers that run side by side, like the refresh of many objects that are read from the
+// same list, all miss the cache at the same moment. Without this they would each wait for
+// the rate limiter and send the same request, one after the other.
+//
+// The results:
+//   - res or err is set: the response of the cache or of the read the caller waited for, or
+//     the error of the context of the caller, which ended the wait.
+//   - read is set: the caller sends the request and has to end the read with endRead.
+//   - nothing is set: the read the caller waited for brought no response. The caller sends
+//     its own request, an error is not shared: it can come from the context of the other
+//     caller, and a failure that is passed on would fail callers that had succeeded alone.
+//
+// generation is the generation of the cache the request of the caller belongs to.
+//
+// A caller only waits for a read of the current generation of the cache. Every write
+// starts a new one. A read that was on its way before the write can hold the state from
+// before it, so a caller that arrives after the write sends its own request and callers
+// after it wait for that one.
+func (api *API) startRead(ctx context.Context, req *http.Request, definition APIMethod) (res any, read *sharedRead, generation uint64, err error) {
+	if res := api.fromCache(req, definition); res != nil {
+		return res, nil, 0, nil
+	}
+
+	key := sharedReadKey(req, definition)
+
+	api.muCache.Lock()
+	running, ok := api.reads[key]
+	if !ok || running.generation != api.cacheGen {
+		read = &sharedRead{done: make(chan struct{}), generation: api.cacheGen}
+		if api.reads == nil {
+			api.reads = make(map[string]*sharedRead)
+		}
+		api.reads[key] = read
+		api.muCache.Unlock()
+
+		return nil, read, read.generation, nil
+	}
+	api.muCache.Unlock()
+
+	select {
+	case <-running.done:
+	case <-ctx.Done():
+		return nil, nil, 0, ctx.Err()
+	}
+
+	if running.res != nil {
+		return running.res, nil, 0, nil
+	}
+
+	return nil, nil, api.cacheGeneration(), nil
+}
+
+// endRead ends a read that startRead handed out and passes its response on to the callers
+// that wait for it. A nil response tells them to send their own request.
+func (api *API) endRead(req *http.Request, definition APIMethod, read *sharedRead, res any) {
+	key := sharedReadKey(req, definition)
+
+	api.muCache.Lock()
+	// After a write the entry can belong to a later read of the same request.
+	if api.reads[key] == read {
+		delete(api.reads, key)
+	}
+	api.muCache.Unlock()
+
+	read.res = res
+	close(read.done)
 }
 
 // cacheGeneration returns the current generation of the cache. Every flush and every
