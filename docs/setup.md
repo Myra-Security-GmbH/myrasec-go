@@ -113,6 +113,18 @@ if err := api.SetLanguage("de"); err != nil {
 
 A parameter `language` passed to a single call wins over the language of the client. With caching enabled the responses of each language are cached on their own. Compare `Code` of a violation when it is set, not the text.
 
+## Rate limit
+The client sends at most 5 requests per second (`DefaultRateLimit`), one at a time. A request above the limit is not refused: it waits for its turn (within the deadline of its context, see [Cancellation and timeouts](#cancellation-and-timeouts)), so calls that run side by side take at least 200 ms per request. `SetRateLimit` changes the limit:
+
+```go
+api.SetRateLimit(20) // at most 20 requests per second
+api.SetRateLimit(0)  // no limit
+```
+
+A value of 0 or less removes the limit. The limit belongs to one client and paces all of its requests, the attempts of a retried request included; two clients do not share it. Set it before the client sends requests.
+
+The API can limit requests on its side as well and answers with `429 Too Many Requests` then. A client with a higher limit, or without one, should retry these answers, see [Retries](#retries).
+
 ## Retries
 The client retries a request when `SetMaxRetries` is set to a value above 1 (the default is 1, a single attempt) and the API answers with one of these statuses:
 
